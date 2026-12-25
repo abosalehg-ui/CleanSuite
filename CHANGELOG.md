@@ -4,6 +4,37 @@ All notable changes to CleanSuite. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+### Privacy
+
+- Erasing Firefox's history now also removes what current versions keep elsewhere: the list of visited sites, what was typed in
+  the address bar, reading times and searches, the visit counts of bookmarked pages and the page addresses in the icon
+  database. Bookmarks stay. Erasing passwords also removes Firefox's own copy of them (`logins-backup.json`).
+- A browser started between the analysis and the clean is noticed: its items are skipped and the reason is shown.
+
+### Safety
+
+- Restores never write through a junction or link into a protected folder, and more of the keys that start programs are refused
+  from a `.reg` file CleanSuite did not make (also when written with doubled backslashes or another control set).
+- A file that changed between its zip backup and its deletion is kept.
+- The list of trusted backups is authenticated with a key protected for your Windows user. **Backups made by version 1.1 and
+  earlier now show as not verified**; they can still be restored, with the limits of a backup from elsewhere.
+- Deleted startup files and changed shortcuts can be restored from the Restore page.
+- Refusals that were only shown are written to the journal too.
+
+### Interface
+
+- After Cancel, every page says what was already done and keeps the remaining rows; a scheduled run says so in its results.
+- The texts say which changes cannot be undone, and that Chrome, Edge and other Chromium browsers are not supported.
+- Restore page: an option (off at first) deletes backups and journals older than 30 days when the program starts.
+- The Scheduler has a date picker. Lists sort sizes by value and keep the sorting and the selection when they are refreshed.
+- Long status texts wrap; clearer muted text and scroll bars in the dark theme.
+
+### Under the hood
+
+- Disk analysis: the page's state moved to `DiskViewModel`. Looking for empty folders no longer reads deep trees repeatedly.
+- CI: actions pinned to commits, the signing token given only to the signing steps, a fixed Inno Setup version, and at least
+  65 % line coverage in every engine.
+
 ### Code signing
 
 - Release builds sign `CleanSuite.App.exe`, `CleanSuite.Cli.exe`, the uninstaller and the setup with Authenticode through

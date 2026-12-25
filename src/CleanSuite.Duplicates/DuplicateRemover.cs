@@ -8,6 +8,8 @@ public sealed class DupRemovalResult
     public long BytesFreed { get; init; }
     public IReadOnlyList<(string Path, string Reason)> Failed { get; init; } = Array.Empty<(string, string)>();
     public string? ZipPath { get; init; }
+    /// <summary>The removal was stopped before its end; what was removed until then is counted above.</summary>
+    public bool Cancelled { get; init; }
     public required string JournalPath { get; init; }
 }
 
@@ -51,6 +53,7 @@ public sealed class DuplicateRemover
             }
             foreach (var f in chosen)
             {
+                if (ct.IsCancellationRequested) break;                              // the remover below then removes nothing
                 if (!allowWholeGroups && !keepers.Any(k => !FileIdentity.Same(k.FullPath, f.FullPath) && FileIdentity.SameContent(k.FullPath, f.FullPath)))
                 {
                     refused.Add((f.FullPath, "no other copy with the same content would be kept"));
@@ -67,7 +70,7 @@ public sealed class DuplicateRemover
         return new DupRemovalResult
         {
             Deleted = res.Deleted, BytesFreed = res.BytesFreed, Failed = refused.Concat(res.Failed).ToList(), ZipPath = res.ZipPath,
-            JournalPath = journal.FilePath,
+            Cancelled = res.Cancelled, JournalPath = journal.FilePath,
         };
     }
 }

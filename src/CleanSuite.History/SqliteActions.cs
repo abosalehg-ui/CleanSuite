@@ -27,12 +27,13 @@ public static class Sqlite
         return cmd.ExecuteScalar() != null;
     }
 
-    public static long Count(SqliteConnection c, string table)
+    /// <summary>True when the query returns a row; false when the database has no such table or column.</summary>
+    internal static bool Any(SqliteConnection c, string sql)
     {
-        if (!TableExists(c, table)) return 0;
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT COUNT(*) FROM {Quote(table)}";
-        return Convert.ToInt64(cmd.ExecuteScalar());
+        cmd.CommandText = sql;
+        try { return cmd.ExecuteScalar() != null; }
+        catch (SqliteException e) when (IsMissingObject(e)) { return false; }
     }
 
     /// <summary>Distinct values of a column, or empty when the table/column is missing or the file is not a database.</summary>

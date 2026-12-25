@@ -103,7 +103,7 @@
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="{loc:T ColName}" Binding="{Binding File.Name}" Width="2*" MinWidth="140" IsReadOnly="True" ElementStyle="{StaticResource PathCell}" />
                     <DataGridTextColumn Header="{loc:T ColFolder}" Binding="{Binding File.Folder}" Width="3*" MinWidth="140" IsReadOnly="True" ElementStyle="{StaticResource PathCell}" />
-                    <DataGridTextColumn Header="{loc:T DpColSize}" Binding="{Binding SizeText}" Width="Auto" MinWidth="80" IsReadOnly="True" ElementStyle="{StaticResource NumberCell}" />
+                    <DataGridTextColumn Header="{loc:T DpColSize}" Binding="{Binding SizeText}" SortMemberPath="File.Size" Width="Auto" MinWidth="80" IsReadOnly="True" ElementStyle="{StaticResource NumberCell}" />
                     <DataGridTextColumn Header="{loc:T DpColModified}" Binding="{Binding ModifiedText}" Width="Auto" MinWidth="120" IsReadOnly="True" />
                 </DataGrid.Columns>
             </DataGrid>

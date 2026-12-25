@@ -10,6 +10,10 @@ public sealed class HistoryRunResult
     public required string JournalPath { get; init; }
     /// <summary>.reg backup of every registry change of the session, or null when the registry was not changed.</summary>
     public string? RegistryBackupPath { get; init; }
+    /// <summary>The run was stopped before its end; what was done until then is counted above, the rest is in <see cref="Remaining"/>.</summary>
+    public bool Cancelled { get; init; }
+    /// <summary>Actions a cancelled run did not carry out.</summary>
+    public IReadOnlyList<HistoryAction> Remaining { get; init; } = Array.Empty<HistoryAction>();
 }
 
 /// <summary>Executes reviewed History actions in order, journaling every change and backing up the registry first.</summary>
@@ -19,14 +23,19 @@ public sealed class HistoryExecutor
     private readonly string? _journalBase;
     private readonly IRegistryRoots _registry;
     private readonly string? _backupFolder;
+    private readonly IProcessProbe _processes;
+
+    /// <summary>Reason when the browser was started after the analysis: its open databases are left alone.</summary>
+    public const string BrowserRunning = "the browser is running";
 
     public HistoryExecutor(ProtectedPaths? protectedPaths = null, string? journalBase = null,
-        IRegistryRoots? registry = null, string? backupFolder = null)
+        IRegistryRoots? registry = null, string? backupFolder = null, IProcessProbe? processes = null)
     {
         _protected = protectedPaths ?? ForHistory();
         _journalBase = journalBase;
         _registry = registry ?? WindowsRegistryRoots.Instance;
         _backupFolder = backupFolder;
+        _processes = processes ?? new SystemProcessProbe();
     }
 
     /// <summary>
@@ -60,23 +69,48 @@ public sealed class HistoryExecutor
         int ok = 0;
         long freed = 0;
         var failed = new List<(HistoryAction, string)>();
-        foreach (var a in actions)
+        var running = new Dictionary<string, (long Asked, bool Running)>(StringComparer.OrdinalIgnoreCase);
+        bool explorerStopped = false;
+        int next = 0;
+        for (; next < actions.Count && !ct.IsCancellationRequested; next++)
         {
-            ct.ThrowIfCancellationRequested();
+            var a = actions[next];
+            int journaled = journal.Count;
             ActionResult r;
-            try { r = a.Execute(ctx); }
-            catch (OperationCanceledException) { throw; }
+            try { r = IsBlocked(a, running) ? ActionResult.Fail(BrowserRunning) : a.Execute(ctx); }
+            catch (OperationCanceledException) { break; }                       // an action stops only before its change is made (SQL is rolled back)
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
             {
                 r = ActionResult.Fail(e.Message);
-                journal.Record(a.Kind, a.Target, false, error: e.Message);
             }
+            // Every refusal and failure is journaled, also by an action that only returns its reason.
+            if (!r.Success && journal.Count == journaled) journal.Record(a.Kind, a.Target, false, error: r.Error);
+            if (a is StopExplorerAction && r.Success) explorerStopped = true;
+            if (a is StartExplorerAction && r.Success) explorerStopped = false;
             if (r.Success) { ok++; freed += r.BytesFreed; }
             else failed.Add((a, r.Error ?? "failed"));
         }
+        var remaining = actions.Skip(next).ToList();
+        // A cancel must not leave the user without a desktop.
+        if (explorerStopped && remaining.OfType<StartExplorerAction>().FirstOrDefault() is { } start && start.Execute(ctx).Success) remaining.Remove(start);
         return new HistoryRunResult
         {
             Succeeded = ok, BytesFreed = freed, Failed = failed, JournalPath = journal.FilePath, RegistryBackupPath = regBackup.FilePath,
+            Cancelled = remaining.Count > 0, Remaining = remaining,
         };
+    }
+
+    /// <summary>
+    /// True when the program the action must not disturb is running now. Asked again before every database change; deleting
+    /// thousands of cache files reuses an answer for up to a second, because each question lists all processes.
+    /// </summary>
+    private bool IsBlocked(HistoryAction a, Dictionary<string, (long Asked, bool Running)> known)
+    {
+        if (a.BlockedBy is not { } exe) return false;
+        long now = Environment.TickCount64;
+        if (a is DeleteFileAction or RemoveFolderIfEmptyAction && known.TryGetValue(exe, out var k) && now - k.Asked < 1000) return k.Running;
+        bool running = _processes.IsRunning(exe);
+        known[exe] = (now, running);
+        return running;
     }
 }

@@ -68,7 +68,7 @@ public partial class ScheduledRunWindow : Window
 
     internal static string Line(StepResult r)
     {
-        if (r.Cancelled) return ToolName(r.Task) + ": " + Loc.T("SrCancelled");
+        if (r.Cancelled && r.Done == 0) return ToolName(r.Task) + ": " + Loc.T("SrCancelled");
         if (r.Error != null) return Loc.F("SrError", ToolName(r.Task), r.Error);
         if (r.Found == 0) return Loc.F("SrNothing", ToolName(r.Task));
         var line = r.Task switch
@@ -78,7 +78,8 @@ public partial class ScheduledRunWindow : Window
             ScheduledTasks.History => Loc.F("SrHistory", Loc.N0(r.Done), Loc.FormatSize(r.BytesFreed)),
             _ => Loc.F("SrShortcuts", Loc.N0(r.Done)),
         };
-        return r.Failed > 0 ? line + Loc.F("SrFailedPart", Loc.N0(r.Failed)) : line;
+        if (r.Failed > 0) line += Loc.F("SrFailedPart", Loc.N0(r.Failed));
+        return r.Cancelled ? line + " – " + Loc.T("SrCancelled") : line;
     }
 
     private void Render()

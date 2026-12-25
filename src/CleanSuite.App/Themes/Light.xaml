@@ -22,8 +22,8 @@
     <SolidColorBrush x:Key="SelectionInactiveBg" Color="#FFE5EEF7" />
     <SolidColorBrush x:Key="HeaderBg" Color="#FFF0F0F0" />
     <SolidColorBrush x:Key="GridLine" Color="#FFEAEAEA" />
-    <SolidColorBrush x:Key="ScrollThumb" Color="#FFB5B5B5" />
-    <SolidColorBrush x:Key="ScrollThumbHover" Color="#FF8A8A8A" />
+    <SolidColorBrush x:Key="ScrollThumb" Color="#FF8A8A8A" />
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="#FF6E6E6E" />
     <SolidColorBrush x:Key="DangerFg" Color="#FFC42B1C" />
     <SolidColorBrush x:Key="DisabledFg" Color="#FFA0A0A0" />
     <SolidColorBrush x:Key="NavBg" Color="#FFEAEAEA" />

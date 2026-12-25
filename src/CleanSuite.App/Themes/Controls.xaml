@@ -411,6 +411,18 @@
         </Setter>
     </Style>
 
+    <!-- DatePicker: the box in the palette; the calendar keeps its own light colours in both themes. -->
+    <Style TargetType="DatePicker">
+        <Setter Property="Background" Value="{DynamicResource ControlBg}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
+        <Setter Property="Padding" Value="4,3" />
+    </Style>
+    <Style TargetType="DatePickerTextBox">
+        <Setter Property="Background" Value="{DynamicResource ControlBg}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource TextFg}" />
+    </Style>
+
     <!-- ProgressBar -->
     <Style TargetType="ProgressBar">
         <Setter Property="Foreground" Value="{DynamicResource AccentBg}" />

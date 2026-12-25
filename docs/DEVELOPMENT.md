@@ -50,11 +50,32 @@ dotnet test CleanSuite.sln -s coverage.runsettings --collect:"XPlat Code Coverag
 ```
 
 The code style is in `.editorconfig` (CI checks it). `coverage.runsettings` measures every CleanSuite assembly, the desktop
-program included; CI requires 80 % line coverage of the engines (every assembly except `CleanSuite.App`).
+program included; CI requires 80 % line coverage of the engines together (every assembly except `CleanSuite.App`) and 65 % of
+each one.
 
 UI texts are in `src/CleanSuite.App/Localization/Strings.resx` (English, the neutral resources) and `Strings.ar.resx`
 (Arabic); every key must exist in both (a unit test checks it, and that the `{0}` placeholders match). Arabic counted nouns
 use the four-form token `{0:ملف|ملفان|ملفات|ملفًا}`. Engine reason texts are translated through `Strings.ReasonPrefixes`.
+
+The first letters of a key say where the text is used:
+
+| Prefix | Where |
+|---|---|
+| `Tab`, `Nav`, `Theme`, `Menu` | Page names, side bar, theme list, right-click menus |
+| `Hm`, `Em` | Home page; hints of the empty lists |
+| `Opt`, `Reason`, `Removal`, `How`, `Cat_` | Junk files: options, why a file is listed, how it is removed, file categories |
+| `Hs`, `Hi_`, `Hf_`, `Hfk_`, `Hk_` | Erase history: page, Windows items, Firefox items, their names in the list, kinds of action |
+| `Dp` | Duplicate files |
+| `Sc` | Invalid shortcuts |
+| `Rg`, `Rc_`, `Rr_` | Registry: page, categories, reasons |
+| `Rc` (no underscore) | Registry compactor |
+| `St` | Startup programs |
+| `Un` | Installed programs |
+| `Da` | Disk analysis |
+| `Rs`, `Restore` | Restore page; the window that lists a zip backup |
+| `Sd`, `Day_`, `Sr` | Scheduler page, week days, the window of a scheduled run |
+| `R_` | Engine reasons (`Strings.ReasonPrefixes`) |
+| `Scan`, `Clean`, `Col`, `Size`, `Err`, `About` | Shared: scanning, cleaning, column headers, sizes, errors, About window |
 
 ## Installer
 
@@ -103,7 +124,7 @@ Release builds (a `v*` tag) are signed with Authenticode through SignPath when t
 | `CleanSuite.Uninstall` | Uninstall Manager: the three Uninstall keys with the original's filters; Uninstall/Change/Repair; Remove Entry after a verified .reg export; list report |
 | `CleanSuite.App` | WPF desktop app: side bar (Cleaning: Junk files, Erase history, Duplicate files, Invalid shortcuts; System: Registry, Startup programs, Installed programs; Tools: Disk analysis, Restore, Scheduler) and a read-only home page. Every page implements `IToolPage`; the state of the scan → review → clean pages is in `ViewModels/ScanCleanViewModel` (junk, duplicates, history, shortcuts, registry) and of the list pages in `ListPageViewModel` (startup, installed programs, backups), both on `ToolViewModel`. Vector icons drawn in code (no image files, no emoji); status chips; empty-list hints; Windows 11 Mica backdrop; Arabic/English (resx), system/light/dark themes |
 | `CleanSuite.Cli` | Read-only: `junk scan`, `junk settings`, `junk backup list`, `plugins decode`, `shortcuts scan`, `uninstall list`, `registry scan`, `duplicates scan` |
-| `tests/CleanSuite.Tests` | 269 tests: reference tests T1–T15 plus every engine, the safety layer and its hardening, backups, journal, the page view models, localization and culture (synthetic data in temp sandboxes and a private registry hive only; no real task is registered) |
+| `tests/CleanSuite.Tests` | 304 tests: reference tests T1–T15 plus every engine, the safety layer and its hardening, backups, journal, the page view models, localization and culture (synthetic data in temp sandboxes and a private registry hive only; no real task is registered) |
 
 ## CLI
 

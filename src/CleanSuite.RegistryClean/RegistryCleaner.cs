@@ -13,6 +13,9 @@ public sealed class RegCleanResult
     public required string JournalPath { get; init; }
     /// <summary>The .reg backup of everything removed (null when nothing was removed). Double-click or <see cref="RegistryCleaner.Restore"/> to undo.</summary>
     public string? BackupPath { get; init; }
+    /// <summary>The run was stopped before its end; <see cref="Remaining"/> holds the findings it did not get to.</summary>
+    public bool Cancelled { get; init; }
+    public IReadOnlyList<RegFinding> Remaining { get; init; } = Array.Empty<RegFinding>();
 }
 
 /// <summary>
@@ -41,9 +44,11 @@ public sealed class RegistryCleaner
         var skipped = new List<RegFinding>();
         var failed = new List<(RegFinding, string)>();
         // Values before keys, deepest keys first, so a key removal never hides a value removal of the same run.
-        foreach (var f in findings.OrderBy(f => f.Target).ThenByDescending(f => f.Key.Length))
+        var order = findings.OrderBy(f => f.Target).ThenByDescending(f => f.Key.Length).ToList();
+        int next = 0;
+        for (; next < order.Count && !ct.IsCancellationRequested; next++)
         {
-            ct.ThrowIfCancellationRequested();
+            var f = order[next];
             var root = _roots.Root(f.Hive);
             try
             {
@@ -65,6 +70,7 @@ public sealed class RegistryCleaner
                     if (f.Key.Length == 0 || !f.Key.Contains('\\') && f.Hive != RegHive.ClassesRoot)
                     {
                         failed.Add((f, "refusing to delete a top-level key"));
+                        journal.Record("skip", f.KeyDisplay, false, error: "refusing to delete a top-level key");
                         continue;
                     }
                     // The key must still be what was scanned: same subkeys, values and last write time.
@@ -82,7 +88,11 @@ public sealed class RegistryCleaner
                 failed.Add((f, msg));
             }
         }
-        return new RegCleanResult { Removed = removed, Skipped = skipped, Failed = failed, JournalPath = journal.FilePath, BackupPath = backup.FilePath };
+        return new RegCleanResult
+        {
+            Removed = removed, Skipped = skipped, Failed = failed, JournalPath = journal.FilePath, BackupPath = backup.FilePath,
+            Cancelled = next < order.Count, Remaining = order.Skip(next).ToList(),
+        };
     }
 
     /// <summary>Restores a backup written by <see cref="Clean"/> (or by the original's .reg backups); returns the number of values written.</summary>

@@ -19,14 +19,12 @@ public sealed class HistoryViewModel : ScanCleanViewModel<HistoryActionRow>
 
     public HistoryPlan? Plan { get; private set; }
     public HistoryRunResult? Last { get; private set; }
-    public bool WasCancelled { get; private set; }
 
     public event Action? Analysed;
     public event Action<HistoryRunResult>? Cleaned;
 
     protected override async Task ScanAsync(CancellationToken ct)
     {
-        WasCancelled = false;
         var plan = await Task.Run(() => _analyse(ct), ct);
         Plan = plan;
         Last = null;
@@ -39,14 +37,15 @@ public sealed class HistoryViewModel : ScanCleanViewModel<HistoryActionRow>
         var actions = chosen.Select(r => r.Action).ToList();
         var res = await Task.Run(() => _execute(actions, ct), ct);
         Last = res;
-        var failed = res.Failed.Select(f => f.Action).ToHashSet();
-        Rows = Rows.Where(r => !actions.Contains(r.Action) || failed.Contains(r.Action)).ToList();
+        var keep = res.Failed.Select(f => f.Action).Concat(res.Remaining).ToHashSet();
+        Rows = Rows.Where(r => !actions.Contains(r.Action) || keep.Contains(r.Action)).ToList();
+        if (res.Cancelled) CleanStopped(res.Succeeded);
         Cleaned?.Invoke(res);
     }
 
     protected override void Cancelled()
     {
-        WasCancelled = true;
+        base.Cancelled();
         Analysed?.Invoke();
     }
 }

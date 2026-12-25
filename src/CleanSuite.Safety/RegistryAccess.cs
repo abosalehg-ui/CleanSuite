@@ -235,7 +235,7 @@ public static class RegFileImporter
                 {
                     current?.Dispose();
                     current = null;
-                    var path = line[1..^1];
+                    var path = AutoStartKeys.Normalize(line[1..^1]);
                     if (refuse?.Invoke(path) == true) { refused?.Invoke(path); continue; }
                     int slash = path.IndexOf('\\');
                     var hive = ParseHive(slash < 0 ? path : path[..slash]);

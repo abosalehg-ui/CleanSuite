@@ -25,6 +25,8 @@ public sealed class JunkRemovalResult
     public IReadOnlyList<(string Path, string Reason)> Failed { get; init; } = Array.Empty<(string, string)>();
     public int EmptyFoldersRemoved { get; init; }
     public string? ZipPath { get; init; }
+    /// <summary>The removal was stopped before its end; what was removed until then is counted above.</summary>
+    public bool Cancelled { get; init; }
     public required string JournalPath { get; init; }
 }
 
@@ -53,32 +55,33 @@ public sealed class JunkRemover
         var res = _remover.Remove(items, req.Mode, journal, req.BackupFolder, req.BackupPrefix, req.Silent, req.BatchSize, ct);
 
         int emptyRemoved = 0;
-        if (req.DeleteEmptyTempFolders)
+        bool cancelled = res.Cancelled;
+        if (req.DeleteEmptyTempFolders && !cancelled)
             foreach (var t in req.TempFolders)
-                emptyRemoved += RemoveEmptySubfolders(t, journal, ct);
+                if (!RemoveEmptySubfolders(t, journal, ref emptyRemoved, ct)) { cancelled = true; break; }
 
         return new JunkRemovalResult
         {
             Deleted = res.Deleted, BytesFreed = res.BytesFreed, Failed = res.Failed, EmptyFoldersRemoved = emptyRemoved,
-            ZipPath = res.ZipPath, JournalPath = journal.FilePath,
+            ZipPath = res.ZipPath, Cancelled = cancelled, JournalPath = journal.FilePath,
         };
     }
 
     /// <summary>
     /// Removes empty subfolders of a temp folder bottom-up; never the temp folder itself, never through links, never a folder
-    /// whose real location is protected.
+    /// whose real location is protected. False when it was cancelled.
     /// </summary>
-    private int RemoveEmptySubfolders(string root, OperationJournal journal, CancellationToken ct)
+    private bool RemoveEmptySubfolders(string root, OperationJournal journal, ref int removed, CancellationToken ct)
     {
         root = root.TrimEnd('\\');
-        if (!Directory.Exists(root) || SafeWalk.IsLink(root)) return 0;
+        if (!Directory.Exists(root) || SafeWalk.IsLink(root)) return true;
         // Folders in visiting order (parents before children); removed in reverse, so children go first.
         var folders = new List<string>();
-        SafeWalk.Walk(root, _ => true, (dir, _) => { if (!dir.Equals(root, StringComparison.OrdinalIgnoreCase)) folders.Add(dir); }, ct: ct);
-        int removed = 0;
+        try { SafeWalk.Walk(root, _ => true, (dir, _) => { if (!dir.Equals(root, StringComparison.OrdinalIgnoreCase)) folders.Add(dir); }, ct: ct); }
+        catch (OperationCanceledException) { return false; }
         for (int i = folders.Count - 1; i >= 0; i--)
         {
-            ct.ThrowIfCancellationRequested();
+            if (ct.IsCancellationRequested) return false;
             var dir = folders[i];
             if (_protected.CheckResolved(dir, true) != null) continue;
             try
@@ -90,6 +93,6 @@ public sealed class JunkRemover
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { journal.Record("rmdir", dir, false, error: e.Message); }
         }
-        return removed;
+        return true;
     }
 }

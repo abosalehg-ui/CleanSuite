@@ -170,12 +170,58 @@ public class HardeningTests
         Assert.Equal(BackupTrust.Unknown, BackupLedger.Status(zip));
     }
 
+    [Fact]
+    public void A_ledger_line_another_program_wrote_vouches_for_nothing()
+    {
+        using var sb = new Sandbox();
+        var mine = sb.File(@"bak\mine.zip", 10);
+        var forged = sb.File(@"bak\forged.zip", 20);
+        Assert.True(BackupLedger.Record(mine));
+        var ledger = Path.Combine(sb.Root, "bak", BackupLedger.FileName);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(forged)));
+        var mac = File.ReadAllLines(ledger).Single().Split('\t')[3];
+        File.AppendAllLines(ledger, [$"{hash}\t{forged}\t2026-01-01T00:00:00Z", $"{hash}\t{forged}\t2026-01-01T00:00:00Z\t{mac}"]);   // as version 1.1 wrote it; with a borrowed HMAC
+        Assert.Equal(BackupTrust.Unknown, BackupLedger.Status(forged));
+        Assert.Equal(BackupTrust.Verified, BackupLedger.Status(mine));
+        File.WriteAllBytes(mine, new byte[11]);
+        Assert.Equal(BackupTrust.Modified, BackupLedger.Status(mine));
+        File.Delete(Path.Combine(sb.Root, "bak", BackupLedger.KeyFileName));
+        Assert.Equal(BackupTrust.Unknown, BackupLedger.Status(mine));
+    }
+
+    [Fact]
+    public void A_zip_restore_never_writes_through_a_link_into_a_protected_folder()
+    {
+        using var sb = new Sandbox();
+        var f = sb.File(@"data\x.txt", 4);
+        var guarded = Directory.CreateDirectory(Path.Combine(sb.Root, "guarded")).FullName;
+        using var journal = new OperationJournal("t", Path.Combine(sb.Root, "_j"));
+        var zip = JunkBackupArchive.Create(Path.Combine(sb.Root, "bak"), [new RemovalItem(f, 4, File.GetLastWriteTimeUtc(f))], journal, out _);
+        Directory.Delete(Path.Combine(sb.Root, "data"), true);
+        Junction(Path.Combine(sb.Root, "data"), guarded);
+        var r = JunkBackupArchive.RestoreEntries(zip, JunkBackupArchive.List(zip), protectedPaths: new ProtectedPaths().AddTree(guarded),
+            journalBase: Path.Combine(sb.Root, "_j"));
+        Assert.Equal(0, r.Restored);
+        Assert.StartsWith("protected location reached through a link", Assert.Single(r.Skipped).Reason);
+        Assert.Empty(Directory.GetFiles(guarded));
+        Assert.Contains(OperationJournal.Read(r.JournalPath), e => e.Action == "restore" && !e.Success);
+    }
+
     // ---------------------------------------------------------------- untrusted registry restores
 
     [Theory]
     [InlineData(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run", true)]
     [InlineData(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe", true)]
     [InlineData(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\evil", true)]
+    [InlineData(@"HKEY_LOCAL_MACHINE\SYSTEM\ControlSet003\Services\evil", true)]
+    [InlineData(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Lsa\OSConfig", true)]
+    [InlineData(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\\Run", true)]
+    [InlineData(@"HKEY_CURRENT_USER\\Software\Microsoft\\\Windows\CurrentVersion\Run\\", true)]
+    [InlineData(@"HKEY_CURRENT_USER\Environment", true)]
+    [InlineData(@"HKEY_USERS\S-1-5-21-1\Environment", true)]
+    [InlineData(@"HKEY_CURRENT_USER\Software\Classes\CLSID\{0002DF01-0000-0000-C000-000000000046}\InprocServer32", true)]
+    [InlineData(@"HKEY_CURRENT_USER\Software\Classes\CLSID\{0002DF01-0000-0000-C000-000000000046}\ProgID", false)]
+    [InlineData(@"HKEY_CURRENT_USER\Software\Vendor\Environment", false)]
     [InlineData(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU", false)]
     [InlineData(@"HKEY_CURRENT_USER\Software\Classes\.xyz", false)]
     public void Auto_start_keys_are_recognised(string key, bool expected) => Assert.Equal(expected, AutoStartKeys.IsMatch(key));
@@ -188,6 +234,7 @@ public class HardeningTests
         var reg = Path.Combine(sb.Root, "foreign.reg");
         File.WriteAllText(reg, "Windows Registry Editor Version 5.00\r\n\r\n"
             + "[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run]\r\n\"evil\"=\"C:\\\\x.exe\"\r\n\r\n"
+            + "[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\\\Run]\r\n\"evil2\"=\"C:\\\\x.exe\"\r\n\r\n"
             + "[HKEY_CURRENT_USER\\Software\\Test]\r\n\"ok\"=\"1\"\r\n", new System.Text.UnicodeEncoding(false, true));
         var item = new BackupItem(reg, BackupKind.Registry, DateTime.Now, new FileInfo(reg).Length, false);
 
@@ -195,12 +242,13 @@ public class HardeningTests
         Assert.Equal(1, r.Values);
         Assert.Contains(r.Errors, e => e.Contains(AutoStartKeys.Refused));
         Assert.Null(roots.Root(RegHive.CurrentUser).OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")?.GetValue("evil"));
+        Assert.Null(roots.Root(RegHive.CurrentUser).OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")?.GetValue("evil2"));
         Assert.Equal("1", roots.Root(RegHive.CurrentUser).OpenSubKey(@"Software\Test")?.GetValue("ok"));
 
         // The registry page's own restore applies the same rule.
         int n = new CleanSuite.RegistryClean.RegistryCleaner(roots).Restore(reg, out var refused);
         Assert.Equal(1, n);
-        Assert.Single(refused);
+        Assert.NotEmpty(refused);
     }
 
     [Fact]

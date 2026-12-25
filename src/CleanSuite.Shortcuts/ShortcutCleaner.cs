@@ -8,6 +8,8 @@ public sealed class ShortcutRunResult
     public int Succeeded { get; init; }
     public IReadOnlyList<(ShortcutItem Item, string Reason)> Failed { get; init; } = Array.Empty<(ShortcutItem, string)>();
     public required string JournalPath { get; init; }
+    /// <summary>Stopped while the items were checked again: nothing was removed.</summary>
+    public bool Cancelled { get; init; }
 }
 
 /// <summary>
@@ -42,7 +44,7 @@ public sealed class ShortcutCleaner
         var batch = new List<ShortcutItem>();
         foreach (var it in items)
         {
-            ct.ThrowIfCancellationRequested();
+            if (ct.IsCancellationRequested) break;
             var path = it.FullPath;
             bool folder = it.Kind == ShortcutItemKind.EmptyFolder;
             var why = folder ? CheckFolder(path) : CheckShortcut(it);
@@ -50,7 +52,8 @@ public sealed class ShortcutCleaner
             if (why != null) { failed.Add((it, why)); journal.Record("skip", path, false, error: why); continue; }
             batch.Add(it);
         }
-        ct.ThrowIfCancellationRequested();
+        // The shell takes the whole list in one call, so this is the last moment a cancel can still stop it.
+        if (ct.IsCancellationRequested) return new ShortcutRunResult { Failed = failed, JournalPath = journal.FilePath, Cancelled = true };
         var byPath = batch.GroupBy(b => b.FullPath, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var (recycled, notRecycled) = RecycleStep.Run(_bin, byPath.Keys.ToList(), journal, silent);
         failed.AddRange(notRecycled.Select(f => (byPath[f.Path], f.Reason)));
@@ -80,12 +83,7 @@ public sealed class ShortcutCleaner
         using var journal = new OperationJournal("shortcuts", _journalBase);
         if (!File.Exists(lnkPath)) throw new FileNotFoundException("Shortcut not found", lnkPath);
         if (!File.Exists(newTarget) && !Directory.Exists(newTarget)) throw new FileNotFoundException("New target not found", newTarget);
-        var folder = Path.Combine(_backupFolder, "Shortcuts " + BackupNames.Timestamp());
-        Directory.CreateDirectory(folder);
-        var backup = Path.Combine(folder, Path.GetFileName(lnkPath));
-        for (int n = 1; File.Exists(backup); n++)
-            backup = Path.Combine(folder, Path.GetFileNameWithoutExtension(lnkPath) + $"({n})" + Path.GetExtension(lnkPath));
-        File.Copy(lnkPath, backup);
+        var backup = FolderBackup.CopyOf(lnkPath, _backupFolder, FolderBackup.ShortcutsPrefix);
         try
         {
             ShellLinkFile.Retarget(lnkPath, newTarget);

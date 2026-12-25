@@ -34,12 +34,14 @@ public static class EmptyFolderFinder
 
         // The shared walk (links never followed). A folder is entered unless excluded, already reported as empty (a tree of empty
         // folders is reported once, at its top), or hidden, system or read-only (chkdsk's "FOUND.???" excepted).
+        // Each folder's answer is kept: without that, every level of a deep tree would read everything below it again.
         var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var known = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         var top = start.TrimEnd('\\');
         SafeWalk.Walk(top, dir =>
         {
             if (skip.Contains(dir) || ex.Any(p => AceWildcard.IsMatch(dir, p))) return false;
-            if (dir.Equals(top, StringComparison.OrdinalIgnoreCase) || !IsEmptyTree(dir)) return true;
+            if (dir.Equals(top, StringComparison.OrdinalIgnoreCase) || !IsEmptyTree(dir, known, ct)) return true;
             if (protectedPaths.CheckResolved(dir, true) == null) found.Add(dir);
             return false;
         }, (dir, entries) =>
@@ -58,7 +60,18 @@ public static class EmptyFolderFinder
     }
 
     /// <summary>True when the folder and every folder below it contain no files (unreadable folders are never "empty").</summary>
-    public static bool IsEmptyTree(string dir)
+    public static bool IsEmptyTree(string dir) => IsEmptyTree(dir, null, default);
+
+    private static bool IsEmptyTree(string dir, Dictionary<string, bool>? known, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (known != null && known.TryGetValue(dir, out var before)) return before;
+        bool empty = HasOnlyEmptyFolders(dir, known, ct);
+        if (known != null) known[dir] = empty;
+        return empty;
+    }
+
+    private static bool HasOnlyEmptyFolders(string dir, Dictionary<string, bool>? known, CancellationToken ct)
     {
         try
         {
@@ -66,7 +79,7 @@ public static class EmptyFolderFinder
             {
                 if ((e.Attributes & FileAttributes.Directory) == 0) return false;
                 if ((e.Attributes & FileAttributes.ReparsePoint) != 0) return false;           // a link inside: leave it alone
-                if (!IsEmptyTree(e.FullName)) return false;
+                if (!IsEmptyTree(e.FullName, known, ct)) return false;
             }
             return true;
         }

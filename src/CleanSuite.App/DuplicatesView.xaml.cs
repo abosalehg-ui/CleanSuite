@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -51,11 +50,9 @@ public partial class DuplicatesView : UserControl, IToolPage
         // Developer aid: "--auto-scan" with "--scan <folder>" scans that folder when the tab is shown (for --snapshot checks).
         Loaded += (_, _) =>
         {
-            var args = Environment.GetCommandLineArgs();
-            if (_autoStarted || !IsVisible || !args.Contains("--auto-scan") || !args.Contains("--scan")) return;
+            if (_autoStarted || !IsVisible || !StartArgs.AutoScan || StartArgs.ScanFolders.Count == 0) return;
             _autoStarted = true;
-            for (int i = 0; i < args.Length - 1; i++)
-                if (args[i] == "--scan" && Directory.Exists(args[i + 1])) _roots.Add(new RootOption(Path.GetFullPath(args[i + 1]).TrimEnd('\\')) { IsChecked = true });
+            foreach (var f in StartArgs.ScanFolders) _roots.Add(new RootOption(f.TrimEnd('\\')) { IsChecked = true });
             ContentCombo.SelectedIndex = 2;
             _vm.ScanCommand.Execute(null);
         };
@@ -146,7 +143,7 @@ public partial class DuplicatesView : UserControl, IToolPage
             StatusText.Text = _vm.IsChanging ? Loc.T("DpRemoving")
                 : _vm.Progress is { Phase: "hash" } p ? Loc.F("DpHashing", Loc.N0(p.Value))
                 : _vm.Progress is { } q ? Loc.F("DpScanningCount", Loc.N0(q.Value)) : Loc.T("DpScanning");
-        else if (_vm.WasCancelled) StatusText.Text = Loc.T("ScanCancelled");
+        else if (_vm.WasCancelled) StatusText.Text = _vm.CancelledText("CleanCancelledCount");
         else if (r == null) StatusText.Text = Loc.T("DpIntro");
         else
             StatusText.Text = Loc.F("DpResult", Loc.N0(r.FilesSearched), Loc.N0(r.Groups.Count), Loc.N0(_vm.Rows.Count),
@@ -173,8 +170,7 @@ public partial class DuplicatesView : UserControl, IToolPage
 
     private void Grid_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (Grid.SelectedItem is DupRow r && File.Exists(r.File.FullPath))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{r.File.FullPath}\"") { UseShellExecute = true });
+        if (Grid.SelectedItem is DupRow r) ShellOpen.Reveal(r.File.FullPath);
     }
 
     /// <summary>Asks before a removal: first whether whole groups may go (when every copy of some group is checked), then the removal itself.</summary>
@@ -198,7 +194,7 @@ public partial class DuplicatesView : UserControl, IToolPage
 
     private void ShowCleaned(DupRemovalResult res)
     {
-        var msg = Loc.F("DpRemoved", Loc.N0(res.Deleted), Loc.FormatSize(res.BytesFreed));
+        var msg = (res.Cancelled ? Loc.T("CleanCancelled") + "\n\n" : "") + Loc.F("DpRemoved", Loc.N0(res.Deleted), Loc.FormatSize(res.BytesFreed));
         if (res.Failed.Count > 0) msg += "\n" + Loc.F("DpNotRemoved", Loc.N0(res.Failed.Count), Loc.Reason(res.Failed[0].Reason));
         if (res.ZipPath != null && File.Exists(res.ZipPath)) msg += "\n\n" + Loc.F("RgBackupAt", Loc.Ltr(res.ZipPath));
         Loc.Show(Owner, msg, Loc.T("TabDuplicates"), MessageBoxButton.OK, res.Failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);

@@ -1,5 +1,4 @@
-﻿using System.ComponentModel;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using CleanSuite.App.Localization;
 using CleanSuite.App.Theming;
@@ -12,8 +11,8 @@ namespace CleanSuite.App;
 
 /// <summary>
 /// Erase History tab: choose items, analyse (read-only), review the planned actions, clean the checked ones. Registry
-/// changes are exported to a .reg backup first and everything is journaled (HistoryExecutor). The Chromium cleaner and
-/// the plug-in engine are listed but unavailable: their analysis was stopped by the automated safety system.
+/// changes are exported to a .reg backup first and everything is journaled (HistoryExecutor). Chromium browsers and the
+/// original's program plug-ins are listed but not supported: nothing cleans them.
 /// </summary>
 public partial class HistoryView : UserControl, IToolPage
 {
@@ -40,7 +39,7 @@ public partial class HistoryView : UserControl, IToolPage
         _unavailable =
         [
             new HistoryOption("HsChromium", false) { Enabled = false, TipKey = "HsBlockedTip" },
-            new HistoryOption("HsPlugins", false) { Enabled = false, TipKey = "HsBlockedTip" },
+            new HistoryOption("HsPlugins", false) { Enabled = false, TipKey = "HsPluginsTip" },
         ];
         WindowsList.ItemsSource = _windows;
         StartList.ItemsSource = _start;
@@ -61,12 +60,12 @@ public partial class HistoryView : UserControl, IToolPage
         _vm.Cleaned += ShowCleaned;
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(_vm.IsBusy) or nameof(_vm.Rows)) Render(); };
         DataContext = _vm;
-        Loc.Instance.LanguageChanged += (_, _) => Render();
+        Loc.Instance.LanguageChanged += (_, _) => Render(renew: true);
         Render();
         // Developer aid: "--auto-scan" starts the (read-only) analysis when this tab is shown, for --snapshot checks.
         Loaded += (_, _) =>
         {
-            if (!_autoStarted && IsVisible && Environment.GetCommandLineArgs().Contains("--auto-scan")) { _autoStarted = true; _vm.ScanCommand.Execute(null); }
+            if (!_autoStarted && IsVisible && StartArgs.AutoScan) { _autoStarted = true; _vm.ScanCommand.Execute(null); }
         };
     }
 
@@ -101,17 +100,18 @@ public partial class HistoryView : UserControl, IToolPage
         return plan;
     }
 
-    private void Render()
+    private void Render() => Render(renew: false);
+
+    private void Render(bool renew)
     {
         foreach (var o in AllOptions.Concat(_unavailable)) o.Refresh();
-        Grid.ItemsSource = null;
-        Grid.ItemsSource = _vm.Rows;
+        GridRows.Set(Grid, _vm.Rows, renew);
         Grid.IsReadOnly = _vm.IsBusy;
         OptionsPanel.IsEnabled = !_vm.IsBusy;
         Progress.Visibility = _vm.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         var plan = _vm.Plan;
         if (_vm.IsBusy) StatusText.Text = Loc.T(_vm.IsChanging ? "HsCleaning" : "HsAnalysing");
-        else if (_vm.WasCancelled) StatusText.Text = Loc.T("ScanCancelled");
+        else if (_vm.WasCancelled) StatusText.Text = _vm.CancelledText();
         else if (plan == null) StatusText.Text = Loc.T("HsIntro");
         else
         {
@@ -131,15 +131,15 @@ public partial class HistoryView : UserControl, IToolPage
 
     private void ShowCleaned(HistoryRunResult res)
     {
-        var msg = Loc.F("HsDone", Loc.N0(res.Succeeded), Loc.FormatSize(res.BytesFreed));
+        var msg = (res.Cancelled ? Loc.T("CleanCancelled") + "\n\n" : "") + Loc.F("HsDone", Loc.N0(res.Succeeded), Loc.FormatSize(res.BytesFreed));
         if (res.Failed.Count > 0) msg += "\n" + Loc.F("HsFailed", Loc.N0(res.Failed.Count), Loc.Reason(res.Failed[0].Reason));
-        if (res.RegistryBackupPath != null) msg += "\n\n" + Loc.F("RgBackupAt", Loc.Ltr(res.RegistryBackupPath));
+        if (res.RegistryBackupPath != null) msg += "\n\n" + Loc.F("RgBackupAt", Loc.Ltr(res.RegistryBackupPath)) + "\n" + Loc.T("HsBackupNote");
         Loc.Show(Owner, msg, Loc.T("TabHistory"), MessageBoxButton.OK, res.Failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 }
 
 /// <summary>One choosable item (Windows/Start-menu item id or Firefox flag).</summary>
-public sealed class HistoryOption(string labelKey, bool isChecked) : INotifyPropertyChanged
+public sealed class HistoryOption(string labelKey, bool isChecked) : ViewModelBase
 {
     private bool _checked = isChecked;
     public int Id { get; init; }
@@ -153,14 +153,13 @@ public sealed class HistoryOption(string labelKey, bool isChecked) : INotifyProp
     public bool IsChecked
     {
         get => _checked;
-        set { if (_checked != value) { _checked = value; PropertyChanged?.Invoke(this, new(nameof(IsChecked))); } }
+        set => Set(ref _checked, value);
     }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
     public void Refresh()
     {
-        PropertyChanged?.Invoke(this, new(nameof(Label)));
-        PropertyChanged?.Invoke(this, new(nameof(Tip)));
+        Raise(nameof(Label));
+        Raise(nameof(Tip));
     }
 }
 

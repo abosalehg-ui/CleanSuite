@@ -169,7 +169,7 @@
     <value>لا توجد نسخ احتياطية بعد.</value>
   </data>
   <data name="HmBackupNote" xml:space="preserve">
-    <value>يمكن إرجاع الملفات وبيانات السجل المحذوفة من صفحة «الاستعادة».</value>
+    <value>تغييرات السجل ونسخ zip تُسترجع من صفحة «الاستعادة»، والمنقول للسلة يُسترجع من سلة المحذوفات. مسح آثار الاستخدام نهائي.</value>
   </data>
   <data name="HmSchedule" xml:space="preserve">
     <value>التنظيف المجدول</value>
@@ -985,10 +985,10 @@
     <value>إضافات البرامج (applications.ini)</value>
   </data>
   <data name="HsBlockedTip" xml:space="preserve">
-    <value>غير منفّذ: أوقف نظام الأمان الآلي تحليل هذا الجزء.</value>
+    <value>هذه المتصفحات غير مدعومة حاليًا. امسح سجلها من إعدادات المتصفح.</value>
   </data>
   <data name="HsUnavailableNote" xml:space="preserve">
-    <value>هذه الأجزاء من البرنامج الأصلي لم يُعَد تنفيذها.</value>
+    <value>لا ينظّف CleanSuite هذه العناصر حاليًا. امسح سجل المتصفح من إعداداته.</value>
   </data>
   <data name="HsColItem" xml:space="preserve">
     <value>العنصر</value>
@@ -1606,7 +1606,7 @@
     <value>الوقت:</value>
   </data>
   <data name="SdDateTip" xml:space="preserve">
-    <value>التاريخ بصيغة سنة-شهر-يوم</value>
+    <value>تاريخ التشغيل</value>
   </data>
   <data name="SdSave" xml:space="preserve">
     <value>حفظ الجدولة</value>
@@ -1633,7 +1633,7 @@
     <value>توجد مهمة باسم «{0}» لا يستطيع هذا البرنامج قراءتها، والحفظ يستبدلها.</value>
   </data>
   <data name="SdWhat" xml:space="preserve">
-    <value>التشغيل المجدول يستخدم الخيارات التي يبدأ بها كل تبويب، ويحذف ما كان التبويب سيحدده بعد الفحص. الملفات المهملة والاختصارات المعطوبة تُنقل إلى سلة المحذوفات، ولا يُنظَّف من السجل إلا الفئات منخفضة الخطورة (قوائم العناصر الأخيرة، والأصوات، وملفات التعليمات، والخطوط، ومسارات البرامج، وقائمة ابدأ) بعد تصدير بياناتها إلى نسخة احتياطية ‎.reg (انظر تبويب «الاستعادة»)، وتُنظَّف عناصر الآثار المحددة افتراضيًا وتُحذف ملفاتها نهائيًا. ويُتخطّى التشغيل إن كان CleanSuite مفتوحًا. ويُسجَّل كل تشغيل في {0}.</value>
+    <value>التشغيل المجدول يستخدم الخيارات التي يبدأ بها كل تبويب، ويحذف ما كان التبويب سيحدده بعد الفحص. الملفات المهملة والاختصارات المعطوبة تُنقل إلى سلة المحذوفات، ولا يُنظَّف من السجل إلا الفئات منخفضة الخطورة (قوائم العناصر الأخيرة، والأصوات، وملفات التعليمات، والخطوط، ومسارات البرامج، وقائمة ابدأ) بعد تصدير بياناتها إلى نسخة احتياطية ‎.reg (انظر تبويب «الاستعادة»)، وتُنظَّف عناصر الآثار المحددة افتراضيًا وتُحذف ملفاتها نهائيًا، ومنها ملفات تعريف الارتباط في Firefox إن كان مغلقًا، فتُخرجك المواقع من حساباتك. ويُتخطّى التشغيل إن كان CleanSuite مفتوحًا. ويُسجَّل كل تشغيل في {0}.</value>
   </data>
   <data name="SdSaved" xml:space="preserve">
     <value>حُفظت الجدولة.</value>
@@ -1651,7 +1651,7 @@
     <value>أدخل عددًا صحيحًا من 1 إلى {0}.</value>
   </data>
   <data name="SdBadDate" xml:space="preserve">
-    <value>أدخل التاريخ بصيغة سنة-شهر-يوم، مثل {0}.</value>
+    <value>اختر تاريخ التشغيل.</value>
   </data>
   <data name="SdPast" xml:space="preserve">
     <value>هذا الوقت مضى. يجب أن يكون موعد التشغيل لمرة واحدة في المستقبل.</value>
@@ -2192,5 +2192,41 @@
   </data>
   <data name="SizeTB" xml:space="preserve">
     <value>{0:N2} تيرابايت</value>
+  </data>
+  <data name="R_BrowserRunning" xml:space="preserve">
+    <value>المتصفح يعمل؛ أغلقه ثم أعد المحاولة</value>
+  </data>
+  <data name="CleanCancelledDone" xml:space="preserve">
+    <value>أُنجز {0:عنصر|عنصران|عناصر|عنصرًا} قبل الإلغاء.</value>
+  </data>
+  <data name="HsPluginsTip" xml:space="preserve">
+    <value>منظّفات البرامج الأخرى في البرنامج الأصلي غير مدعومة حاليًا.</value>
+  </data>
+  <data name="HsBackupNote" xml:space="preserve">
+    <value>تحتوي هذه النسخة على القوائم التي مُسحت. احذفها من صفحة «الاستعادة» إذا لم تعد تحتاجها.</value>
+  </data>
+  <data name="RsKind_StartupFiles" xml:space="preserve">
+    <value>ملفات بدء التشغيل</value>
+  </data>
+  <data name="RsKind_Shortcuts" xml:space="preserve">
+    <value>الاختصارات</value>
+  </data>
+  <data name="RsFolderConfirm_StartupFiles" xml:space="preserve">
+    <value>إرجاع هذه الملفات إلى مجلد بدء التشغيل؟ ستعمل عند كل تسجيل دخول. لا يُستبدل ملف موجود الآن.</value>
+  </data>
+  <data name="RsFolderConfirm_Shortcuts" xml:space="preserve">
+    <value>إرجاع هذه الاختصارات كما كانت؟ تُنسخ الاختصارات الحالية احتياطيًا أولًا.</value>
+  </data>
+  <data name="RsPlaceUnknown" xml:space="preserve">
+    <value>المكان الأصلي غير معروف</value>
+  </data>
+  <data name="RsFilesUnverified" xml:space="preserve">
+    <value>تنبيه: تعذر التحقق من أن CleanSuite أنشأ هذه النسخة وأنها لم تتغير (ومنها نسخ الإصدار 1.1 وما قبله). راجع الأماكن أعلاه.</value>
+  </data>
+  <data name="RsRetention" xml:space="preserve">
+    <value>حذف النسخ الاحتياطية وسجلات العمليات الأقدم من {0:يوم|يومين|أيام|يومًا} نهائيًا عند كل تشغيل لبرنامج CleanSuite</value>
+  </data>
+  <data name="RsRetentionConfirm" xml:space="preserve">
+    <value>بدءًا من التشغيل القادم، سيحذف CleanSuite نهائيًا نسخه الاحتياطية وسجلات عملياته الأقدم من {0:يوم|يومين|أيام|يومًا}، ولن يمكن بعدها استعادة ما فيها.&#xA;&#xA;تفعيل هذا الخيار؟</value>
   </data>
 </root>

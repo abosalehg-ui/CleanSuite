@@ -13,6 +13,7 @@ namespace CleanSuite.Scheduler;
 /// <param name="Done">Items removed or cleaned.</param>
 /// <param name="BackupPath">Zip or .reg backup written by the step, when there is one.</param>
 /// <param name="Error">Message when the step stopped with an error (later steps still run).</param>
+/// <param name="Cancelled">The step was cancelled; the counts say what it had done until then.</param>
 public sealed record StepResult(ScheduledTasks Task, int Found, int Done, int Failed, long BytesFreed = 0, string? BackupPath = null,
     string? Error = null, bool Cancelled = false);
 
@@ -44,7 +45,11 @@ public sealed class ScheduledRunner(IReadOnlyDictionary<ScheduledTasks, Func<Can
             if ((tasks & task) == 0 || !_steps.TryGetValue(task, out var step)) continue;
             if (ct.IsCancellationRequested) break;
             starting?.Invoke(task);
-            try { results.Add(step(ct)); }
+            try
+            {
+                results.Add(step(ct));
+                if (results[^1].Cancelled) break;
+            }
             catch (OperationCanceledException) { results.Add(new StepResult(task, 0, 0, 0, Cancelled: true)); break; }
             catch (Exception e) { results.Add(new StepResult(task, 0, 0, 0, Error: e.Message)); }   // unattended: report, go on
         }
@@ -110,7 +115,7 @@ public sealed class ScheduledRunner(IReadOnlyDictionary<ScheduledTasks, Func<Can
             DeleteEmptyTempFolders = options.DeleteEmptyTempFolders && options.CleanTempFolders,
             Silent = true,
         }, ct);
-        return new StepResult(ScheduledTasks.Junk, items.Count, res.Deleted, res.Failed.Count, res.BytesFreed, res.ZipPath);
+        return new StepResult(ScheduledTasks.Junk, items.Count, res.Deleted, res.Failed.Count, res.BytesFreed, res.ZipPath, Cancelled: res.Cancelled);
     }
 
     /// <summary>
@@ -134,7 +139,7 @@ public sealed class ScheduledRunner(IReadOnlyDictionary<ScheduledTasks, Func<Can
         var chosen = scan.Findings.Where(f => f.IgnoredBy == null).ToList();
         if (chosen.Count == 0) return new StepResult(ScheduledTasks.Registry, 0, 0, 0);
         var res = new RegistryCleaner().Clean(chosen, ct);
-        return new StepResult(ScheduledTasks.Registry, chosen.Count, res.Removed, res.Failed.Count, BackupPath: res.BackupPath);
+        return new StepResult(ScheduledTasks.Registry, chosen.Count, res.Removed, res.Failed.Count, BackupPath: res.BackupPath, Cancelled: res.Cancelled);
     }
 
     /// <summary>
@@ -155,7 +160,8 @@ public sealed class ScheduledRunner(IReadOnlyDictionary<ScheduledTasks, Func<Can
         plan.Add(new FirefoxCleaner(files).Plan(FirefoxItems.Default, whitelist, UserFolders.CurrentUser(), ct));
         if (plan.Actions.Count == 0) return new StepResult(ScheduledTasks.History, 0, 0, 0);
         var res = new HistoryExecutor().Execute(plan.Actions, ct);
-        return new StepResult(ScheduledTasks.History, plan.Actions.Count, res.Succeeded, res.Failed.Count, res.BytesFreed, res.RegistryBackupPath);
+        return new StepResult(ScheduledTasks.History, plan.Actions.Count, res.Succeeded, res.Failed.Count, res.BytesFreed, res.RegistryBackupPath,
+            Cancelled: res.Cancelled);
     }
 
     /// <summary>Invalid Shortcuts tab defaults: Start menus, desktops, AppData and Recent; every finding; to the Recycle Bin.</summary>
@@ -171,6 +177,6 @@ public sealed class ScheduledRunner(IReadOnlyDictionary<ScheduledTasks, Func<Can
         }).Scan(ct);
         if (items.Count == 0) return new StepResult(ScheduledTasks.Shortcuts, 0, 0, 0);
         var res = new ShortcutCleaner().Remove(items, silent: true, ct);
-        return new StepResult(ScheduledTasks.Shortcuts, items.Count, res.Succeeded, res.Failed.Count);
+        return new StepResult(ScheduledTasks.Shortcuts, items.Count, res.Succeeded, res.Failed.Count, Cancelled: res.Cancelled);
     }
 }

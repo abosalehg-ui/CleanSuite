@@ -1,11 +1,11 @@
-﻿using System.Diagnostics;
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using CleanSuite.App.Localization;
 using CleanSuite.App.Theming;
+using CleanSuite.App.ViewModels;
 using CleanSuite.DiskUsage;
 
 namespace CleanSuite.App;
@@ -16,56 +16,28 @@ namespace CleanSuite.App;
 /// analyses it at once (read-only, in the background, while the rest of the tree stays usable) and then shows its Overview
 /// (largest folders and files, size by file type, both as pie charts), Folder contents, File types and Top 100 files. An
 /// analysed drive is kept, so returning to it is instant; Analyze runs it again. Back, Forward and Up move through the tree.
-/// The views of a folder are computed on a background thread and kept per folder, so selecting a large drive never blocks
-/// the window.
+/// The state (targets, navigation, analysis, lists, removals) is in <see cref="DiskViewModel"/>; this class shows it as a tree.
 /// </summary>
 public partial class DiskView : UserControl, IToolPage
 {
-    /// <summary>The "This PC" node.</summary>
-    private sealed class ComputerNode;
-
-    /// <summary>A drive or a folder the user added: what can be analysed, and its result once it is.</summary>
-    private sealed class TargetNode(string path)
-    {
-        public string Path { get; } = path;
-        public DriveSpace? Space { get; set; }
-        public DiskFolder? Root { get; set; }
-        public TreeViewItem Item { get; set; } = null!;
-        public bool Analyzing { get; set; }
-        public bool Stopped { get; set; }
-        public long Progress { get; set; }
-        public bool IsDrive => Path.Length == 2 && Path[1] == ':';
-    }
-
-    private readonly ComputerNode _computer = new();
+    private readonly DiskViewModel _vm = new();
     private readonly TreeViewItem _computerItem = new();
-    private readonly List<TargetNode> _targets = new();
-    /// <summary>Views of a folder, computed once (off the UI thread) and kept until its drive is analysed again or items are removed.</summary>
-    private readonly Dictionary<DiskFolder, FolderSnapshot> _snapshots = new(ReferenceEqualityComparer.Instance);
-    private readonly List<object> _history = new();
-    private int _historyIndex = -1;
+    private readonly Dictionary<DiskTarget, TreeViewItem> _items = new();
     private bool _navigating;
-    private object? _selected;
-    private DiskFolder? _current;
-    private FolderSnapshot? _shown;
-    private TargetNode? _analyzing;
-    private CancellationTokenSource? _analysisCts;
-    private CancellationTokenSource? _emptyCts;
-    private int _renders;
-    private int _renderVersion;
-    private bool _operation;
+    private DiskSnapshot? _shown;
     private bool _started;
-
-    private sealed record FolderSnapshot(IReadOnlyList<DiskRow> Contents, IReadOnlyList<DiskRow> Top, IReadOnlyList<DiskScanner.ExtensionStat> Extensions);
 
     public DiskView()
     {
         InitializeComponent();
-        _computerItem.Tag = _computer;
+        _computerItem.Tag = _vm.Computer;
+        _vm.BusyChanged += UpdateBusy;
+        _vm.Progressed += t => { if (_vm.Selected == t) UpdatePending(t); };
+        _vm.Error += (ex, context) => { SetStatus(""); UiErrors.Show(Owner, ex, context); };
         Tree.Items.Add(_computerItem);
         LoadDrives();
-        Loc.Instance.LanguageChanged += (_, _) => { RefreshHeaders(); if (_selected != null) Show(_selected, record: false); };
-        ThemeManager.ThemeChanged += (_, _) => { if (_selected != null) Show(_selected, record: false); };    // chart colours are stepped per theme
+        Loc.Instance.LanguageChanged += (_, _) => { RefreshHeaders(); if (_vm.Selected is { } node) Show(node, record: false); };
+        ThemeManager.ThemeChanged += (_, _) => { if (_vm.Selected is { } node) Show(node, record: false); };    // chart colours are stepped per theme
         PreviewKeyDown += OnPreviewKeyDown;
         Loaded += (_, _) =>
         {
@@ -75,10 +47,8 @@ public partial class DiskView : UserControl, IToolPage
             _computerItem.IsSelected = true;
             // Developer aids: "--auto-scan" with "--scan <folder>" adds and analyses that folder when the tab is shown (for
             // --snapshot checks); "--disk-view <n>" opens that view (0 overview, 1 contents, 2 file types, 3 largest files, 4 empty folders).
+            if (StartArgs.AutoScan && StartArgs.ScanFolders.Count > 0) AddTarget(StartArgs.ScanFolders[0].TrimEnd('\\'));
             var args = Environment.GetCommandLineArgs();
-            if (args.Contains("--auto-scan"))
-                for (int i = 0; i < args.Length - 1; i++)
-                    if (args[i] == "--scan" && Directory.Exists(args[i + 1])) { AddTarget(Path.GetFullPath(args[i + 1]).TrimEnd('\\')); break; }
             int view = Array.IndexOf(args, "--disk-view");
             if (view >= 0 && view + 1 < args.Length && int.TryParse(args[view + 1], out var n) && n >= 0 && n < Views.Items.Count)
                 Dispatcher.BeginInvoke(() => SelectView(n), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -88,14 +58,14 @@ public partial class DiskView : UserControl, IToolPage
     // ---------------------------------------------------------------- IToolPage
 
     /// <summary>True while an analysis, a view computation or a delete runs (the snapshot aid waits for it).</summary>
-    public bool IsBusy => _analyzing != null || _renders > 0 || _operation;
+    public bool IsBusy => _vm.IsBusy;
 
     /// <summary>True while items are being sent to the Recycle Bin; the window waits for it before closing.</summary>
-    public bool IsChanging { get; private set; }
+    public bool IsChanging => _vm.IsChanging;
 
     public Button? ScanButton => AnalyzeButton;
     Button? IToolPage.CancelButton => CancelButton;
-    public void CancelWork() { _analysisCts?.Cancel(); _emptyCts?.Cancel(); }
+    public void CancelWork() => _vm.Cancel();
 
     private Window Owner => Window.GetWindow(this)!;
 
@@ -109,30 +79,23 @@ public partial class DiskView : UserControl, IToolPage
     /// <summary>(Re)reads the drives under This PC; drives already analysed keep their result.</summary>
     private void LoadDrives()
     {
-        var drives = DiskScanner.Drives();
-        var folders = _targets.Where(t => !t.IsDrive).ToList();
-        var old = _targets.ToDictionary(t => t.Path, StringComparer.OrdinalIgnoreCase);
-        _targets.Clear();
-        foreach (var d in drives)
-        {
-            var t = old.TryGetValue(d.Root, out var o) ? o : new TargetNode(d.Root);
-            t.Space = d;
-            _targets.Add(t);
-        }
-        _targets.AddRange(folders);
-        var selected = _selected;
+        _vm.LoadDrives();
+        var selected = _vm.Selected;
         _computerItem.Items.Clear();
-        foreach (var t in _targets)
-        {
-            t.Item = TargetItem(t);
-            _computerItem.Items.Add(t.Item);
-        }
+        _items.Clear();
+        foreach (var t in _vm.Targets) AddItem(t);
         RefreshHeaders();
-        if (selected is TargetNode st && !_targets.Contains(st)) _computerItem.IsSelected = true;
-        else if (selected is TargetNode keep) keep.Item.IsSelected = true;
+        if (selected is DiskTarget st) (_items.GetValueOrDefault(st) ?? _computerItem).IsSelected = true;
     }
 
-    private TreeViewItem TargetItem(TargetNode t)
+    private void AddItem(DiskTarget t)
+    {
+        _items[t] = TargetItem(t);
+        _items[t].Header = TargetHeader(t);
+        _computerItem.Items.Add(_items[t]);
+    }
+
+    private TreeViewItem TargetItem(DiskTarget t)
     {
         var item = new TreeViewItem { Tag = t, ToolTip = t.Path };
         if (t.Root != null) FillChildren(item, t.Root);
@@ -141,18 +104,9 @@ public partial class DiskView : UserControl, IToolPage
 
     private void AddTarget(string path)
     {
-        var t = _targets.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
-        if (t == null)
-        {
-            t = new TargetNode(path);
-            _targets.Add(t);
-            t.Item = TargetItem(t);
-            _computerItem.Items.Add(t.Item);
-            t.Item.Header = TargetHeader(t);
-        }
-        _computerItem.IsExpanded = true;
-        t.Item.IsSelected = true;
-        t.Item.BringIntoView();
+        var t = _vm.Add(path);
+        if (!_items.ContainsKey(t)) AddItem(t);
+        Select(t);
     }
 
     private void AddFolder_Click(object sender, RoutedEventArgs e)
@@ -206,7 +160,7 @@ public partial class DiskView : UserControl, IToolPage
     private static object FolderHeader(DiskFolder f) =>
         Header("Icon.Folder", f.Name, Loc.FormatSize(f.Size) + "  ·  " + Pct(f.ShareOfParent) + (f.Inaccessible ? "  ·  " + Loc.T("DaInaccessible") : ""));
 
-    private static object TargetHeader(TargetNode t)
+    private static object TargetHeader(DiskTarget t)
     {
         var detail = t.Root != null ? Loc.FormatSize(t.Root.Size) : t.Analyzing ? Loc.T("DaAnalyzingShort") : null;
         // An added folder shows its name (the full path is the tool tip and the caption), so the tree stays narrow.
@@ -214,7 +168,7 @@ public partial class DiskView : UserControl, IToolPage
     }
 
     /// <summary>The drive's label, or what Explorer calls an unlabelled drive of its type.</summary>
-    private static string DriveLabel(TargetNode t) => t.Space is { Label.Length: > 0 } s ? s.Label : Loc.T(t.Space?.Type switch
+    private static string DriveLabel(DiskTarget t) => t.Space is { Label.Length: > 0 } s ? s.Label : Loc.T(t.Space?.Type switch
     {
         DriveType.Removable => "DaRemovable",
         DriveType.Network => "DaNetworkDrive",
@@ -222,15 +176,15 @@ public partial class DiskView : UserControl, IToolPage
         _ => "DaLocalDisk",
     });
 
-    private static string Title(TargetNode t) => t.IsDrive ? $"{DriveLabel(t)} ({t.Path})" : t.Path;
+    private static string Title(DiskTarget t) => t.IsDrive ? $"{DriveLabel(t)} ({t.Path})" : t.Path;
 
     private void RefreshHeaders()
     {
         _computerItem.Header = Header("Icon.Computer", Loc.T("DaComputer"), null);
-        foreach (var t in _targets)
+        foreach (var (t, item) in _items)
         {
-            t.Item.Header = TargetHeader(t);
-            RefreshFolderHeaders(t.Item);
+            item.Header = TargetHeader(t);
+            RefreshFolderHeaders(item);
         }
     }
 
@@ -243,41 +197,25 @@ public partial class DiskView : UserControl, IToolPage
         }
     }
 
-    private TargetNode? TargetOf(DiskFolder f)
-    {
-        var root = f;
-        while (root.Parent != null) root = root.Parent;
-        return _targets.FirstOrDefault(t => ReferenceEquals(t.Root, root));
-    }
-
-    /// <summary>False for a folder of an analysis that was replaced (Back/Forward skip it).</summary>
-    private bool IsAlive(object node) => node switch
-    {
-        ComputerNode => true,
-        TargetNode t => _targets.Contains(t),
-        DiskFolder f => TargetOf(f) != null,
-        _ => false,
-    };
-
     private void Select(object node)
     {
         switch (node)
         {
-            case ComputerNode: _computerItem.IsSelected = true; _computerItem.BringIntoView(); break;
-            case TargetNode t: _computerItem.IsExpanded = true; t.Item.IsSelected = true; t.Item.BringIntoView(); break;
+            case DiskComputer: _computerItem.IsSelected = true; _computerItem.BringIntoView(); break;
+            case DiskTarget t: _computerItem.IsExpanded = true; _items[t].IsSelected = true; _items[t].BringIntoView(); break;
             case DiskFolder f: SelectInTree(f); break;
         }
     }
 
     private void SelectInTree(DiskFolder target)
     {
-        var t = TargetOf(target);
+        var t = _vm.TargetOf(target);
         if (t == null) return;
         if (ReferenceEquals(target, t.Root)) { Select(t); return; }
         var chain = new Stack<DiskFolder>();
         for (var x = target; x.Parent != null; x = x.Parent) chain.Push(x);
         _computerItem.IsExpanded = true;
-        ItemsControl parent = t.Item;
+        ItemsControl parent = _items[t];
         TreeViewItem? node = null;
         foreach (var f in chain)
         {
@@ -296,44 +234,24 @@ public partial class DiskView : UserControl, IToolPage
 
     // ---------------------------------------------------------------- navigation (Back, Forward, Up)
 
-    private void Record(object node)
-    {
-        if (_historyIndex >= 0 && ReferenceEquals(_history[_historyIndex], node)) return;
-        _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-        _history.Add(node);
-        if (_history.Count > 100) _history.RemoveAt(0);
-        _historyIndex = _history.Count - 1;
-    }
-
     private void Go(int step)
     {
-        int i = _historyIndex + step;
-        while (i >= 0 && i < _history.Count && !IsAlive(_history[i])) i += step;
-        if (i < 0 || i >= _history.Count) return;
-        _historyIndex = i;
+        if (_vm.Go(step) is not { } node) return;
         _navigating = true;
-        try { Select(_history[i]); }
+        try { Select(node); }
         finally { _navigating = false; }
         UpdateNavButtons();
     }
 
-    private object? ParentOf(object? node) => node switch
-    {
-        DiskFolder { Parent: { } p } f => p.Parent == null ? TargetOf(f) : p,
-        DiskFolder f => (object?)TargetOf(f) is { } t ? _computer : null,
-        TargetNode => _computer,
-        _ => null,
-    };
-
     private void Back_Click(object sender, RoutedEventArgs e) => Go(-1);
     private void Forward_Click(object sender, RoutedEventArgs e) => Go(+1);
-    private void Up_Click(object sender, RoutedEventArgs e) { if (ParentOf(_selected) is { } p) Select(p); }
+    private void Up_Click(object sender, RoutedEventArgs e) { if (_vm.Parent is { } p) Select(p); }
 
     private void UpdateNavButtons()
     {
-        BackButton.IsEnabled = Enumerable.Range(0, Math.Max(0, _historyIndex)).Any(i => IsAlive(_history[i]));
-        ForwardButton.IsEnabled = Enumerable.Range(_historyIndex + 1, Math.Max(0, _history.Count - _historyIndex - 1)).Any(i => IsAlive(_history[i]));
-        UpButton.IsEnabled = ParentOf(_selected) != null;
+        BackButton.IsEnabled = _vm.CanGoBack;
+        ForwardButton.IsEnabled = _vm.CanGoForward;
+        UpButton.IsEnabled = _vm.Parent != null;
     }
 
     /// <summary>Alt+← / Alt+→ / Alt+↑ move through the tree as in Explorer (the arrows follow the reading direction); Delete removes the selected rows.</summary>
@@ -366,19 +284,17 @@ public partial class DiskView : UserControl, IToolPage
 
     private void Show(object node, bool record)
     {
-        _selected = node;
-        if (record) Record(node);
-        _current = null;
+        _vm.Select(node, record);
         _shown = null;
         switch (node)
         {
-            case ComputerNode: ShowComputer(); break;
-            case TargetNode t when t.Root != null: ShowFolder(t.Root, t); break;
-            case TargetNode t:
+            case DiskComputer: ShowComputer(); break;
+            case DiskTarget t when t.Root != null: ShowFolder(t.Root, t); break;
+            case DiskTarget t:
                 ShowPending(t);
                 if (!t.Analyzing && !t.Stopped) StartAnalysis(t);
                 break;
-            case DiskFolder f: ShowFolder(f, TargetOf(f)); break;
+            case DiskFolder f: ShowFolder(f, _vm.TargetOf(f)); break;
         }
         UpdateNavButtons();
         UpdateButtons();
@@ -413,12 +329,12 @@ public partial class DiskView : UserControl, IToolPage
     {
         Layout(computer: true, pending: false, folder: false, hasPath: false);
         CaptionText.Text = Loc.T("DaComputer");
-        var drives = _targets.Where(t => t.Space != null).Select(t => t.Space!).ToList();
+        var drives = _vm.Targets.Where(t => t.Space != null).Select(t => t.Space!).ToList();
         long total = drives.Sum(d => d.Total), used = drives.Sum(d => d.Used), free = drives.Sum(d => d.Free);
         SetFacts((Loc.T("DaTotalSize"), Loc.FormatSize(total)),
                  (Loc.T("DaOccupied"), Loc.F("DaUsedValue", Loc.FormatSize(used), Percent(used, total))),
                  (Loc.T("DaDrivesLabel"), Loc.N0(drives.Count)));
-        DrivesGrid.ItemsSource = _targets.Where(t => t.Space != null).Select(t => new DiskDriveRow(t.Path, DriveLabel(t), t.Space!)).ToList();
+        DrivesGrid.ItemsSource = _vm.Targets.Where(t => t.Space != null).Select(t => new DiskDriveRow(t.Path, DriveLabel(t), t.Space!)).ToList();
         SpaceChart.Slices = SpaceSlices(used, free);
         SpaceText.Text = Loc.F("DaFreeTotal", Loc.FormatSize(free), Loc.FormatSize(total));
         SetStatus(Loc.T("DaComputerStatus"));
@@ -437,7 +353,7 @@ public partial class DiskView : UserControl, IToolPage
     private static string Percent(long part, long whole) =>
         (whole > 0 ? part * 100.0 / whole : 0).ToString("0.0", Loc.Instance.NumberCulture);
 
-    private void ShowPending(TargetNode t)
+    private void ShowPending(DiskTarget t)
     {
         Layout(computer: false, pending: true, folder: false, hasPath: true);
         CaptionText.Text = Title(t);
@@ -458,7 +374,7 @@ public partial class DiskView : UserControl, IToolPage
         UpdatePending(t);
     }
 
-    private void UpdatePending(TargetNode t)
+    private void UpdatePending(DiskTarget t)
     {
         PendingProgress.Visibility = t.Analyzing ? Visibility.Visible : Visibility.Collapsed;
         PendingText.Text = t.Analyzing ? (t.Progress > 0 ? Loc.F("DaPendingCount", Loc.N0(t.Progress)) : Loc.T("DaPendingStart"))
@@ -469,15 +385,12 @@ public partial class DiskView : UserControl, IToolPage
     /// <summary>Free and total space of the drive a path is on, for the status bar.</summary>
     private string SpaceOf(string path)
     {
-        var root = Path.GetPathRoot(path)?.TrimEnd('\\');
-        var s = _targets.FirstOrDefault(t => t.IsDrive && t.Path.Equals(root, StringComparison.OrdinalIgnoreCase))?.Space;
-        return s == null ? "" : Loc.F("DaFreeTotal", Loc.FormatSize(s.Free), Loc.FormatSize(s.Total));
+        return _vm.SpaceOf(path) is { } s ? Loc.F("DaFreeTotal", Loc.FormatSize(s.Free), Loc.FormatSize(s.Total)) : "";
     }
 
-    private void ShowFolder(DiskFolder f, TargetNode? t)
+    private void ShowFolder(DiskFolder f, DiskTarget? t)
     {
         Layout(computer: false, pending: false, folder: true, hasPath: true);
-        _current = f;
         bool top = t != null && ReferenceEquals(f, t.Root);
         CaptionText.Text = top ? Title(t!) : f.Name;
         // As the original: a drive's occupied space is its used share of the capacity; a folder's is its share of the parent.
@@ -490,21 +403,10 @@ public partial class DiskView : UserControl, IToolPage
         RenderFolder(f);
     }
 
-    /// <summary>Computes the folder's views on a background thread (the whole subtree is walked for Top 100 and the extensions) and shows them.</summary>
+    /// <summary>Shows the folder's views; the first time they are computed in the background (the whole subtree is walked).</summary>
     private async void RenderFolder(DiskFolder f)
     {
-        int version = ++_renderVersion;
-        if (!_snapshots.TryGetValue(f, out var snap))
-        {
-            ClearViews();
-            _renders++;
-            UpdateBusy();
-            try { snap = await Task.Run(() => BuildSnapshot(f)); }
-            catch (Exception ex) { UiErrors.Show(Owner, ex, "disk analysis view"); return; }
-            finally { _renders--; UpdateBusy(); }
-            if (TargetOf(f) != null) _snapshots[f] = snap;
-        }
-        if (version != _renderVersion || !ReferenceEquals(_current, f)) return;
+        if (await _vm.SnapshotAsync(f, ClearViews) is not { } snap) return;
         _shown = snap;
         ContentsGrid.ItemsSource = snap.Contents;
         TopGrid.ItemsSource = snap.Top;
@@ -515,12 +417,6 @@ public partial class DiskView : UserControl, IToolPage
         RenderOverview(f, snap, cats);
         UpdateButtons();
     }
-
-    private static FolderSnapshot BuildSnapshot(DiskFolder f) => new(
-        f.Folders.OrderByDescending(c => c.Size).Select(c => DiskRow.ForFolder(c, f))
-            .Concat(f.Files.OrderByDescending(x => x.Size).Select(x => DiskRow.ForFile(x, f))).ToList(),
-        DiskScanner.Largest(f).Select(x => DiskRow.ForFile(x, f, location: true)).ToList(),
-        DiskScanner.Extensions(f));
 
     private void ClearViews()
     {
@@ -533,7 +429,7 @@ public partial class DiskView : UserControl, IToolPage
     /// Overview: the largest folders and files (the seven largest items with their colours, the rest as "Other") and the size
     /// by file type, each a list next to a pie chart; every type keeps its colour whatever the folder.
     /// </summary>
-    private void RenderOverview(DiskFolder f, FolderSnapshot snap, IReadOnlyList<CategoryRow> cats)
+    private void RenderOverview(DiskFolder f, DiskSnapshot snap, IReadOnlyList<CategoryRow> cats)
     {
         string Share(long v) => Percent(v, f.Size) + "%";
         var items = snap.Contents.Where(r => r.Size > 0).ToList();
@@ -598,7 +494,7 @@ public partial class DiskView : UserControl, IToolPage
 
     private void OpenDriveRow()
     {
-        if (DrivesGrid.SelectedItem is DiskDriveRow r && _targets.FirstOrDefault(t => t.Path == r.Root) is { } t) Select(t);
+        if (DrivesGrid.SelectedItem is DiskDriveRow r && _vm.Targets.FirstOrDefault(t => t.Path == r.Root) is { } t) Select(t);
     }
 
     private void Views_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -612,98 +508,62 @@ public partial class DiskView : UserControl, IToolPage
     /// Analyses a drive or folder in the background. One analysis runs at a time: choosing another drive that is not analysed
     /// yet stops the running one (it can be started again with Analyze). The rest of the page stays usable meanwhile.
     /// </summary>
-    private async void StartAnalysis(TargetNode t)
+    private async void StartAnalysis(DiskTarget t)
     {
-        if (_analyzing == t) return;
-        _analysisCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        var ct = cts.Token;
-        _analysisCts = cts;
-        _analyzing = t;
-        t.Analyzing = true;
-        t.Stopped = false;
-        t.Progress = 0;
-        t.Item.Header = TargetHeader(t);
-        UpdateBusy();
-        if (_selected == t) UpdatePending(t);
-        var sw = Stopwatch.StartNew();
-        var path = t.Path;
-        try
+        var running = _vm.AnalyzeAsync(t);
+        RefreshHeader(t);
+        if (_vm.Selected == t) UpdatePending(t);
+        var seconds = await running;
+        if (seconds is { } s && t.Root is { } root)
         {
-            var root = await Task.Run(() => DiskScanner.Scan(path, n => Dispatcher.BeginInvoke(() =>
-            {
-                if (!t.Analyzing || ct.IsCancellationRequested) return;
-                t.Progress = n;
-                if (_selected == t) UpdatePending(t);
-            }), ct), ct);
-            ForgetSnapshots(t.Root);
-            t.Root = root;
-            t.Analyzing = false;
-            FillChildren(t.Item, root);
-            t.Item.Header = TargetHeader(t);
-            if (_selected == t) Show(t, record: false);
-            if (ReferenceEquals(_selected, t) || _selected is DiskFolder sf && TargetOf(sf) == t)
-                SetStatus(Loc.F("DaDoneTime", Loc.N0(root.FileCount), Loc.N0(root.FolderCount), Loc.FormatSize(root.Size),
-                    sw.Elapsed.TotalSeconds.ToString("0.0", Loc.Instance.NumberCulture)));
+            if (_items.TryGetValue(t, out var item)) FillChildren(item, root);
+            if (_vm.Selected == t) Show(t, record: false);
+            if (_vm.Selected == t || _vm.Selected is DiskFolder f && _vm.TargetOf(f) == t)
+                SetStatus(Loc.F("DaDoneTime", Loc.N0(root.FileCount), Loc.N0(root.FolderCount), Loc.FormatSize(root.Size), s.ToString("0.0", Loc.Instance.NumberCulture)));
         }
-        catch (OperationCanceledException) { t.Stopped = true; }
-        catch (Exception ex) { t.Stopped = true; UiErrors.Show(Owner, ex, "disk analysis"); }
-        finally
-        {
-            t.Analyzing = false;
-            if (_analyzing == t) { _analyzing = null; _analysisCts = null; }
-            cts.Dispose();
-            t.Item.Header = TargetHeader(t);
-            if (_selected == t && t.Root == null) UpdatePending(t);
-            UpdateBusy();
-        }
+        else if (_vm.Selected == t && t.Root == null) UpdatePending(t);
+        RefreshHeader(t);
+    }
+
+    private void RefreshHeader(DiskTarget t)
+    {
+        if (_items.TryGetValue(t, out var item)) item.Header = TargetHeader(t);
     }
 
     /// <summary>Analyze: This PC reads the drives again; a drive or folder (or a folder inside one) is analysed again.</summary>
     private void Analyze_Click(object sender, RoutedEventArgs e)
     {
-        switch (_selected)
+        switch (_vm.Selected)
         {
-            case ComputerNode or null:
+            case DiskComputer or null:
                 LoadDrives();
                 ShowComputer();
                 break;
-            case TargetNode t: Reanalyze(t); break;
-            case DiskFolder f when TargetOf(f) is { } t: Reanalyze(t); break;
+            case DiskTarget t: Reanalyze(t); break;
+            case DiskFolder f when _vm.TargetOf(f) is { } t: Reanalyze(t); break;
         }
     }
 
-    private void Reanalyze(TargetNode t)
+    private void Reanalyze(DiskTarget t)
     {
-        if (t.Analyzing) return;
-        ForgetSnapshots(t.Root);
-        t.Root = null;
-        t.Stopped = false;
-        t.Item.IsSelected = true;               // a folder of the old result disappears with it
-        t.Item.Items.Clear();
-        if (t.IsDrive) t.Space = DiskScanner.Drives().FirstOrDefault(d => d.Root == t.Path) ?? t.Space;
+        if (!_vm.Reset(t)) return;
+        _items[t].IsSelected = true;               // a folder of the old result disappears with it
+        _items[t].Items.Clear();
         Show(t, record: false);
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CancelWork();
-
-    private void ForgetSnapshots(DiskFolder? root)
-    {
-        if (root == null) return;
-        foreach (var k in _snapshots.Keys.Where(k => { var r = k; while (r.Parent != null) r = r.Parent; return ReferenceEquals(r, root); }).ToList())
-            _snapshots.Remove(k);
-    }
 
     // ---------------------------------------------------------------- busy state and buttons
 
     private void UpdateBusy()
     {
         Progress.Visibility = IsBusy ? Visibility.Visible : Visibility.Collapsed;
-        CancelButton.IsEnabled = _analyzing != null || _emptyCts != null;
-        AnalyzeButton.IsEnabled = !_operation && !(_selected is TargetNode { Analyzing: true });
-        AddFolderButton.IsEnabled = !_operation;
-        FindEmptyButton.IsEnabled = !_operation && _emptyCts == null;
-        DeleteEmptyButton.IsEnabled = !_operation && _emptyCts == null && _empty.Any(x => x.Selected);
+        CancelButton.IsEnabled = _vm.IsAnalyzing || _vm.IsSearching;
+        AnalyzeButton.IsEnabled = !IsChanging && !(_vm.Selected is DiskTarget { Analyzing: true });
+        AddFolderButton.IsEnabled = !IsChanging;
+        FindEmptyButton.IsEnabled = !IsChanging && !_vm.IsSearching;
+        DeleteEmptyButton.IsEnabled = !IsChanging && !_vm.IsSearching && _vm.Empty.Any(x => x.Selected);
         UpdateButtons();
     }
 
@@ -718,19 +578,11 @@ public partial class DiskView : UserControl, IToolPage
     private void UpdateButtons()
     {
         var rows = SelectedRows();
-        OpenButton.IsEnabled = rows.Count == 1 || (rows.Count == 0 && CurrentPath() != null);
-        DeleteButton.IsEnabled = rows.Count > 0 && !_operation;
-        ReportButton.IsEnabled = _current != null && !_operation;
-        AnalyzeButton.IsEnabled = !_operation && !(_selected is TargetNode { Analyzing: true });
+        OpenButton.IsEnabled = rows.Count == 1 || (rows.Count == 0 && _vm.CurrentPath != null);
+        DeleteButton.IsEnabled = rows.Count > 0 && !IsChanging;
+        ReportButton.IsEnabled = _vm.Current != null && !IsChanging;
+        AnalyzeButton.IsEnabled = !IsChanging && !(_vm.Selected is DiskTarget { Analyzing: true });
     }
-
-    /// <summary>The folder or drive the page shows (null for This PC).</summary>
-    private string? CurrentPath() => _selected switch
-    {
-        TargetNode t => t.IsDrive ? t.Path + "\\" : t.Path,
-        DiskFolder f => f.FullPath,
-        _ => null,
-    };
 
     private void Contents_DoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -745,15 +597,12 @@ public partial class DiskView : UserControl, IToolPage
     private void Open_Click(object sender, RoutedEventArgs e)
     {
         var rows = SelectedRows();
-        string? path = rows.Count == 1 ? rows[0].FullPath : CurrentPath();
-        if (path == null) return;
-        var args = File.Exists(path) ? $"/select,\"{path}\"" : Directory.Exists(path) ? $"\"{path}\"" : null;
-        if (args != null) Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+        ShellOpen.Reveal(rows.Count == 1 ? rows[0].FullPath : _vm.CurrentPath);
     }
 
     private async void Delete_Click(object sender, RoutedEventArgs e)
     {
-        if (_operation || _current == null || TargetOf(_current) is not { Root: { } root }) return;
+        if (IsChanging || _vm.Current is not { } keep || _vm.TargetOf(keep) is not { Root: { } root } t) return;
         var rows = SelectedRows();
         if (rows.Count == 0) return;
         var blocked = rows.Select(r => (r, Why: DiskScanner.DeleteBlocked(r.FullPath, r.Attributes, r.Folder?.IsRoot == true))).Where(x => x.Why != null).ToList();
@@ -765,95 +614,55 @@ public partial class DiskView : UserControl, IToolPage
         var size = rows.Sum(r => r.Size);
         if (Loc.Show(Owner, Loc.F("DaDeleteConfirm", Loc.N0(rows.Count), Loc.FormatSize(size)), Loc.T("DaDeleteTitle"), MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        var items = rows.Select(r => (r.FullPath, r.Attributes, r.Folder?.IsRoot == true)).ToList();
-        IReadOnlyList<string> removed;
-        IReadOnlyList<(string Path, string Reason)> failed;
-        _operation = true;
-        IsChanging = true;
-        UpdateBusy();
         SetStatus(Loc.T("DaDeleting"));
-        try { (removed, failed) = await Task.Run(() => DiskScanner.Recycle(items)); }
-        catch (Exception ex) { SetStatus(""); UiErrors.Show(Owner, ex, "disk analysis delete"); return; }
-        finally { IsChanging = false; _operation = false; UpdateBusy(); }
-        var keep = _current;
-        DiskScanner.Forget(root, removed);
-        ForgetSnapshots(root);
-        var t = TargetOf(keep)!;
-        FillChildren(t.Item, root);
+        if (await _vm.RemoveAsync(rows) is not { } done) return;
+        FillChildren(_items[t], root);
         RefreshHeaders();
         if (ReferenceEquals(keep, root)) Show(t, record: false); else SelectInTree(keep);
-        var msg = Loc.F("DaDeleted", Loc.N0(removed.Count));
-        if (failed.Count > 0) msg += "\n" + Loc.F("DaNotDeleted", Loc.N0(failed.Count), Loc.Reason(failed[0].Reason));
-        Loc.Show(Owner, msg, Loc.T("TabDisk"), MessageBoxButton.OK, failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        var msg = Loc.F("DaDeleted", Loc.N0(done.Removed.Count));
+        if (done.Failed.Count > 0) msg += "\n" + Loc.F("DaNotDeleted", Loc.N0(done.Failed.Count), Loc.Reason(done.Failed[0].Reason));
+        Loc.Show(Owner, msg, Loc.T("TabDisk"), MessageBoxButton.OK, done.Failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 
     // ---------------------------------------------------------------- empty folders (the original "Find Empty Folders")
 
-    private List<EmptyRow> _empty = new();
-
     private async void FindEmpty_Click(object sender, RoutedEventArgs e)
     {
-        if (_operation || _emptyCts != null || CurrentPath() is not { } path) return;
-        var cts = new CancellationTokenSource();
-        _emptyCts = cts;
-        UpdateBusy();
         SetStatus(Loc.T("DaFindingEmpty"));
-        try
+        switch (await _vm.FindEmptyAsync())
         {
-            var found = await Task.Run(() => EmptyFolderFinder.Find(path, EmptyFolderFinder.DefaultExcludes, ct: cts.Token), cts.Token);
-            _empty = found.Select(p => new EmptyRow(p)).ToList();
-            foreach (var r in _empty) r.PropertyChanged += (_, _) => DeleteEmptyButton.IsEnabled = !_operation && _empty.Any(x => x.Selected);
-            EmptyGrid.ItemsSource = _empty;
-            SetStatus(Loc.F("DaEmptyFound", Loc.N0(_empty.Count)));
+            case EmptySearch.Found:
+                EmptyGrid.ItemsSource = _vm.Empty;
+                SetStatus(Loc.F("DaEmptyFound", Loc.N0(_vm.Empty.Count)));
+                break;
+            case EmptySearch.Cancelled: SetStatus(Loc.T("ScanCancelled")); break;
         }
-        catch (OperationCanceledException) { SetStatus(Loc.T("ScanCancelled")); }
-        catch (Exception ex) { SetStatus(""); UiErrors.Show(Owner, ex, "empty folders"); }
-        finally { _emptyCts = null; cts.Dispose(); UpdateBusy(); }
     }
 
     private async void DeleteEmpty_Click(object sender, RoutedEventArgs e)
     {
-        var chosen = _empty.Where(r => r.Selected).ToList();
-        if (_operation || chosen.Count == 0) return;
+        var chosen = _vm.Empty.Where(r => r.Selected).ToList();
+        if (IsChanging || chosen.Count == 0) return;
         if (Loc.Show(Owner, Loc.F("DaDeleteEmptyConfirm", Loc.N0(chosen.Count)), Loc.T("DaDeleteTitle"), MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        // Re-checked right before removal: a folder that received files since the search is left alone.
-        List<EmptyRow> still;
-        IReadOnlyList<string> removed;
-        IReadOnlyList<(string Path, string Reason)> failed;
-        _operation = true;
-        IsChanging = true;
         EmptyGrid.IsReadOnly = true;
-        UpdateBusy();
-        try
-        {
-            (still, removed, failed) = await Task.Run(() =>
-            {
-                var s = chosen.Where(r => EmptyFolderFinder.IsEmptyTree(r.Path)).ToList();
-                var (rm, fl) = DiskScanner.Recycle(s.Select(r => (r.Path, FileAttributes.Directory, false)).ToList());
-                return (s, rm, fl);
-            });
-        }
-        catch (Exception ex) { UiErrors.Show(Owner, ex, "empty folders delete"); return; }
-        finally { IsChanging = false; _operation = false; EmptyGrid.IsReadOnly = false; UpdateBusy(); }
-        var gone = new HashSet<string>(removed, StringComparer.OrdinalIgnoreCase);
-        _empty = _empty.Where(r => !gone.Contains(r.Path)).ToList();
-        EmptyGrid.ItemsSource = _empty;
-        int notEmpty = chosen.Count - still.Count;
-        var msg = Loc.F("DaDeleted", Loc.N0(removed.Count));
-        if (notEmpty > 0) msg += Environment.NewLine + Loc.F("DaNoLongerEmpty", Loc.N0(notEmpty));
-        if (failed.Count > 0) msg += Environment.NewLine + Loc.F("DaNotDeleted", Loc.N0(failed.Count), Loc.Reason(failed[0].Reason));
-        Loc.Show(Owner, msg, Loc.T("TabDisk"), MessageBoxButton.OK, failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
-        UpdateBusy();
+        var done = await _vm.RemoveEmptyAsync(chosen);
+        EmptyGrid.IsReadOnly = false;
+        if (done == null) return;
+        EmptyGrid.ItemsSource = _vm.Empty;
+        var msg = Loc.F("DaDeleted", Loc.N0(done.Removed.Count));
+        if (done.NoLongerEmpty > 0) msg += Environment.NewLine + Loc.F("DaNoLongerEmpty", Loc.N0(done.NoLongerEmpty));
+        if (done.Failed.Count > 0) msg += Environment.NewLine + Loc.F("DaNotDeleted", Loc.N0(done.Failed.Count), Loc.Reason(done.Failed[0].Reason));
+        Loc.Show(Owner, msg, Loc.T("TabDisk"), MessageBoxButton.OK, done.Failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 
     private void Report_Click(object sender, RoutedEventArgs e)
     {
-        if (_current == null) return;
+        if (_vm.Current is not { } current) return;
         var dlg = new Microsoft.Win32.SaveFileDialog { FileName = "report.txt", Filter = Loc.T("DaReportFilter") + " (*.txt)|*.txt" };
         if (dlg.ShowDialog(Owner) != true) return;
-        var drives = _targets.Where(t => t.Space is { Type: DriveType.Fixed }).Select(t => t.Space!);
-        var text = DiskScanner.Report(drives, [_current], Loc.FormatSize);
+        var drives = _vm.Targets.Where(t => t.Space is { Type: DriveType.Fixed }).Select(t => t.Space!);
+        var text = DiskScanner.Report(drives, [current], Loc.FormatSize);
         try { File.WriteAllText(dlg.FileName, text, new System.Text.UTF8Encoding(true)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -864,91 +673,4 @@ public partial class DiskView : UserControl, IToolPage
     }
 
     private static string Pct(double share) => (share * 100).ToString("0.0", Loc.Instance.NumberCulture) + "%";
-}
-
-/// <summary>A drive row of This PC's overview.</summary>
-public sealed class DiskDriveRow(string root, string label, DriveSpace d)
-{
-    public string Root { get; } = root;
-    public string Label { get; } = label;
-    public string Letter => "(" + Root + ")";
-    public string Title => Label + " " + Letter;
-    public FlowDirection LabelDirection { get; } = DiskView.DirectionOf(label);
-    public long Total => d.Total;
-    public long Used => d.Used;
-    public long Free => d.Free;
-    public double Percent => d.Total > 0 ? d.Used * 100.0 / d.Total : 0;
-    public string CapacityText => Loc.FormatSize(d.Total);
-    public string UsedText => Loc.FormatSize(d.Used);
-    public string FreeText => Loc.FormatSize(d.Free);
-    public string PercentText => Percent.ToString("0.0", Loc.Instance.NumberCulture) + "%";
-}
-
-/// <summary>A folder or file row (Folder contents / Top 100).</summary>
-public sealed class DiskRow
-{
-    public required string Name { get; init; }
-    public required string FullPath { get; init; }
-    public required long Size { get; init; }
-    public required double Percent { get; init; }
-    public required FileAttributes Attributes { get; init; }
-    public DiskFolder? Folder { get; init; }
-    public DateTime LastWriteUtc { get; init; }
-    public string Items { get; init; } = "";
-    public string Files { get; init; } = "";
-    public string Folders { get; init; } = "";
-    public string Location { get; init; } = "";
-
-    /// <summary>Folder or file icon (looked up when shown, on the UI thread).</summary>
-    public object Icon => Application.Current.FindResource(Folder != null ? "Icon.Folder" : "Icon.File");
-    public string SizeText => Loc.FormatSize(Size);
-    public string PercentText => Percent.ToString("0.0", Loc.Instance.NumberCulture) + "%";
-    public string ModifiedText => LastWriteUtc == default ? "" : Loc.FormatDate(LastWriteUtc.ToLocalTime());
-
-    /// <summary>Hidden, system and read-only, spelled out in the UI language (the original shows "H S R").</summary>
-    public string Attrib
-    {
-        get
-        {
-            var parts = new List<string>();
-            if ((Attributes & FileAttributes.Hidden) != 0) parts.Add(Loc.T("DaAttr_Hidden"));
-            if ((Attributes & FileAttributes.System) != 0) parts.Add(Loc.T("DaAttr_System"));
-            if ((Attributes & FileAttributes.ReadOnly) != 0) parts.Add(Loc.T("DaAttr_ReadOnly"));
-            return string.Join(Loc.Instance.IsRtl ? "، " : ", ", parts);
-        }
-    }
-
-    public static DiskRow ForFolder(DiskFolder c, DiskFolder parent) => new()
-    {
-        Name = c.Name, FullPath = c.FullPath, Size = c.Size, Percent = DiskFolder.Share(c.Size, parent) * 100, Attributes = c.Attributes,
-        Folder = c, LastWriteUtc = c.LastWriteUtc, Items = Loc.N0(c.ItemCount), Files = Loc.N0(c.FileCount), Folders = Loc.N0(c.FolderCount),
-    };
-
-    public static DiskRow ForFile(DiskFile f, DiskFolder scope, bool location = false) => new()
-    {
-        Name = f.Name, FullPath = f.FullPath, Size = f.Size, Percent = DiskFolder.Share(f.Size, scope) * 100, Attributes = f.Attributes,
-        LastWriteUtc = f.LastWriteUtc, Location = location ? f.Parent.FullPath : "",
-    };
-}
-
-public sealed record CategoryRow(FileCategory Category, string Name, long Size, long Count, long Total)
-{
-    public string SizeText => Loc.FormatSize(Size);
-    public double Percent => Total > 0 ? Size * 100.0 / Total : 0;
-    public string PercentText => Percent.ToString("0.0", Loc.Instance.NumberCulture) + "%";
-}
-
-public sealed record ExtensionRow(string Name, long CountValue, long Size, long Total)
-{
-    public string Count => Loc.N0(CountValue);
-    public string SizeText => Loc.FormatSize(Size);
-    public double Percent => Total > 0 ? Size * 100.0 / Total : 0;
-    public string PercentText => Percent.ToString("0.0", Loc.Instance.NumberCulture) + "%";
-}
-
-/// <summary>An empty folder found by the search; checked by default (the original's default).</summary>
-public sealed class EmptyRow(string path) : ViewModels.SelectableRow(true)
-{
-    public string Path { get; } = path;
-    public string Name => System.IO.Path.GetFileName(Path);
 }

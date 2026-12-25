@@ -73,7 +73,7 @@
                     <DataGridTextColumn Header="{loc:T HsColItem}" Binding="{Binding ItemText}" Width="200" IsReadOnly="True" />
                     <DataGridTextColumn Header="{loc:T HsColAction}" Binding="{Binding KindText}" Width="150" IsReadOnly="True" />
                     <DataGridTextColumn Header="{loc:T HsColTarget}" Binding="{Binding TargetText}" Width="*" IsReadOnly="True" ElementStyle="{StaticResource PathCell}" />
-                    <DataGridTextColumn Header="{loc:T HsColSize}" Binding="{Binding SizeText}" Width="90" IsReadOnly="True" />
+                    <DataGridTextColumn Header="{loc:T HsColSize}" Binding="{Binding SizeText}" SortMemberPath="Action.Size" Width="90" IsReadOnly="True" />
                 </DataGrid.Columns>
             </DataGrid>
         </Grid>

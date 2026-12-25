@@ -6,7 +6,8 @@
     <SolidColorBrush x:Key="SurfaceAltBg" Color="#FF303030" />
     <SolidColorBrush x:Key="Stroke" Color="#FF3D3D3D" />
     <SolidColorBrush x:Key="TextFg" Color="#FFF0F0F0" />
-    <SolidColorBrush x:Key="TextMutedFg" Color="#FFB0B0B0" />
+    <!-- At least 4.5:1 also on a selected row (SelectionBg). -->
+    <SolidColorBrush x:Key="TextMutedFg" Color="#FFBABABA" />
     <SolidColorBrush x:Key="ControlBg" Color="#FF353535" />
     <SolidColorBrush x:Key="ControlHoverBg" Color="#FF404040" />
     <SolidColorBrush x:Key="ControlPressedBg" Color="#FF2E2E2E" />
@@ -22,8 +23,8 @@
     <SolidColorBrush x:Key="SelectionInactiveBg" Color="#FF33404B" />
     <SolidColorBrush x:Key="HeaderBg" Color="#FF262626" />
     <SolidColorBrush x:Key="GridLine" Color="#FF363636" />
-    <SolidColorBrush x:Key="ScrollThumb" Color="#FF5A5A5A" />
-    <SolidColorBrush x:Key="ScrollThumbHover" Color="#FF7A7A7A" />
+    <SolidColorBrush x:Key="ScrollThumb" Color="#FF7A7A7A" />
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="#FF9A9A9A" />
     <SolidColorBrush x:Key="DangerFg" Color="#FFFF99A4" />
     <SolidColorBrush x:Key="DisabledFg" Color="#FF6E6E6E" />
     <SolidColorBrush x:Key="NavBg" Color="#FF1A1A1A" />

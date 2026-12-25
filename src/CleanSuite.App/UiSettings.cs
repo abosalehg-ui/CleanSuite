@@ -24,6 +24,9 @@ public sealed class UiSettings
     /// <summary>Whether the junk page's scan options are open (the user's last choice).</summary>
     public bool JunkOptionsExpanded { get; set; } = true;
 
+    /// <summary>Delete CleanSuite's own backups and journals older than 30 days at every start (off unless the user turns it on).</summary>
+    public bool DeleteOldBackups { get; set; }
+
     public static string DefaultPath => Path.Combine(CleanSuite.Safety.CleanSuitePaths.Root, "ui.json");
 
     public static UiSettings Load(string? path = null)
@@ -43,7 +46,10 @@ public sealed class UiSettings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
+            // Written next to the file and swapped in: a crash or a full disk half-way keeps the previous settings.
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, path, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

@@ -66,6 +66,7 @@ public static class Strings
         ("starts programs; not restored from a backup CleanSuite did not make", "R_AutoStart"),
         ("refusing to delete a top-level key", "R_TopLevelKey"),
         ("Explorer did not close", "R_ExplorerOpen"),
+        ("the browser is running", "R_BrowserRunning"),
         ("backup failed", "R_BackupFailed"),
         ("windows installer", "R_WindowsInstaller"),
         ("not allowed", "R_NotAllowed"),

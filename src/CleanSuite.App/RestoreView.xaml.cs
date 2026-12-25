@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,7 +10,8 @@ using CleanSuite.Safety;
 namespace CleanSuite.App;
 
 /// <summary>
-/// Restore tab (the original's Restore tool): every backup of junk files, duplicate files and registry changes made by
+/// Restore tab (the original's Restore tool): every backup of junk files, duplicate files, registry changes, startup files and
+/// changed shortcuts made by
 /// CleanSuite or by the original, with restore (files never overwritten, registry data only added back), open folder and
 /// delete (to the Recycle Bin). State in <see cref="RestoreViewModel"/>.
 /// </summary>
@@ -24,6 +24,7 @@ public partial class RestoreView : UserControl, IToolPage
     public RestoreView()
     {
         InitializeComponent();
+        RetentionBox.IsChecked = App.Ui.DeleteOldBackups;
         _vm.Error += ex => UiErrors.Show(Owner, ex, "backups");
         _vm.PropertyChanged += (_, e) =>
         {
@@ -54,7 +55,8 @@ public partial class RestoreView : UserControl, IToolPage
 
     private void Render()
     {
-        Grid.ItemsSource = _vm.Items.Select(b => new BackupRow(b)).ToList();
+        GridRows.Set(Grid, _vm.Items.Select(b => new BackupRow(b)).ToList());
+        RetentionText.Text = Loc.F("RsRetention", Loc.N0(BackupRetention.DefaultDays));
         var status = Loc.F("RsCount", Loc.N0(_vm.Items.Count)) + " · " + string.Join(" · ", _vm.ExistingFolders.Select(Loc.Ltr));
         Bidi.SetText(StatusText, _note != null ? _note + " · " + status : status);
         UpdateButtons();
@@ -85,8 +87,7 @@ public partial class RestoreView : UserControl, IToolPage
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        if (Selected() is [var b] && File.Exists(b.Path))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{b.Path}\"") { UseShellExecute = true });
+        if (Selected() is [var b]) ShellOpen.Reveal(b.Path);
     }
 
     private async void Restore_Click(object sender, RoutedEventArgs e)
@@ -95,6 +96,11 @@ public partial class RestoreView : UserControl, IToolPage
         StatusText.Text = Loc.T("RsReading");
         try
         {
+            if (b.IsFolder)
+            {
+                await RestoreFolder(b);
+                return;
+            }
             if (!b.IsRegistry)
             {
                 var files = await _vm.ReadAsync(() => (JunkBackupArchive.List(b.Path), JunkBackupArchive.IsLegacyBackup(b.Path)));
@@ -131,6 +137,38 @@ public partial class RestoreView : UserControl, IToolPage
             Loc.Show(Owner, Loc.F("RsInvalid", Loc.Ltr(b.Name), ex.Message), Loc.T("RsRestore"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         await _vm.RefreshAsync();
+    }
+
+    /// <summary>Startup files and shortcuts: shows where each copy goes and whether that can be trusted, then puts them back.</summary>
+    private async Task RestoreFolder(BackupItem b)
+    {
+        var copies = await _vm.ReadAsync(() => BackupCatalog.FolderCopies(b));
+        Render();
+        if (copies == null) return;
+        bool trusted = copies.All(c => c.Trusted);
+        var text = Loc.T("RsFolderConfirm_" + b.Kind) + "\n\n"
+                   + string.Join("\n", copies.Take(8).Select(c => "• " + (c.OriginalPath != null ? Loc.Ltr(c.OriginalPath)
+                       : Loc.Ltr(Path.GetFileName(c.Path)) + " – " + Loc.T("RsPlaceUnknown"))))
+                   + (copies.Count > 8 ? "\n…" : "") + "\n\n" + Loc.T(trusted ? "RsTrust_Verified" : "RsFilesUnverified");
+        if (Loc.Show(Owner, text, Loc.T("RsRestore"), MessageBoxButton.YesNo, trusted ? MessageBoxImage.Question : MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        StatusText.Text = Loc.T("RestoreRunning");
+        var r = await _vm.RestoreFolderAsync(b);
+        if (r == null) return;
+        var msg = Loc.F("RestoreDone", Loc.N0(r.Restored));
+        if (r.Skipped.Count > 0)
+            msg += "\n" + Loc.F("RestoreSkipped", Loc.N0(r.Skipped.Count)) + "\n"
+                   + string.Join("\n", r.Skipped.Take(8).Select(s => $"• {Loc.Ltr(Path.GetFileName(s.Path))}: {Loc.Reason(s.Reason)}"));
+        Loc.Show(Owner, msg, Loc.T("RsRestore"), MessageBoxButton.OK, r.Skipped.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+    }
+
+    /// <summary>Turning the automatic deletion on is confirmed first; it runs at the next start.</summary>
+    private void Retention_Click(object sender, RoutedEventArgs e)
+    {
+        if (RetentionBox.IsChecked == true && Loc.Show(Owner, Loc.F("RsRetentionConfirm", Loc.N0(BackupRetention.DefaultDays)), Loc.T("TabRestore"),
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) RetentionBox.IsChecked = false;
+        App.Ui.DeleteOldBackups = RetentionBox.IsChecked == true;
+        App.Ui.Save();
     }
 
     private async void Delete_Click(object sender, RoutedEventArgs e)

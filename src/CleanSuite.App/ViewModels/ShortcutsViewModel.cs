@@ -36,12 +36,9 @@ public sealed class ShortcutsViewModel : ScanCleanViewModel<ShortcutRow>
     /// <summary>A removal finished, with its result.</summary>
     public event Action<ShortcutRunResult>? Cleaned;
 
-    public bool WasCancelled { get; private set; }
-
     protected override async Task ScanAsync(CancellationToken ct)
     {
         var o = _options();
-        WasCancelled = false;
         var outcome = await Task.Run(() => _scan(o, ct), ct);
         Last = outcome;
         LastClean = null;
@@ -52,19 +49,20 @@ public sealed class ShortcutsViewModel : ScanCleanViewModel<ShortcutRow>
     protected override async Task CleanAsync(IReadOnlyList<ShortcutRow> chosen, CancellationToken ct)
     {
         var items = chosen.Select(r => r.Item).ToList();
-        WasCancelled = false;
         var res = await Task.Run(() => _clean(items, ct), ct);
         // Rows that were removed go; the ones that failed stay checked so they can be retried.
         var failed = res.Failed.Select(f => f.Item.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var removed = items.Where(i => !failed.Contains(i.FullPath)).ToHashSet();
+        // A cancelled removal has removed nothing.
+        var removed = items.Where(i => !res.Cancelled && !failed.Contains(i.FullPath)).ToHashSet();
         Rows = Rows.Where(r => !removed.Contains(r.Item)).ToList();
         LastClean = res;
+        if (res.Cancelled) CleanStopped(res.Succeeded);
         Cleaned?.Invoke(res);
     }
 
     protected override void Cancelled()
     {
-        WasCancelled = true;
+        base.Cancelled();
         Scanned?.Invoke();
     }
 

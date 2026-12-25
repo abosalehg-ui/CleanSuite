@@ -4,7 +4,8 @@
 
 CleanSuite finds junk files, traces of use, duplicate files, broken shortcuts and invalid registry entries, manages startup
 and installed programs, and shows what fills your disks. Every scan only reads; nothing is removed until you review the
-results and confirm, and every change can be undone from the Restore page.
+results and confirm. Files go to the Recycle Bin or a zip backup and registry changes are backed up first; only browser data
+and a few system traces are erased for good, and the program says so before it does.
 
 [العربية](#بالعربية) · [Download](https://github.com/abosalehg-ui/CleanSuite/releases) · [License: MIT](LICENSE)
 
@@ -17,14 +18,14 @@ results and confirm, and every change can be undone from the Restore page.
 | Tool | What it does |
 |---|---|
 | **Junk files** | Temporary files, crash dumps, leftover installer and backup files on chosen drives or folders, with ignore lists |
-| **Erase history** | Recent-file lists, Run history, clipboard, Windows logs and the Firefox family's history, keeping the cookies you choose |
+| **Erase history** | Recent-file lists, Run history, clipboard, Windows logs and the Firefox family's history, keeping the cookies you choose. Chrome, Edge and other Chromium browsers are not supported |
 | **Duplicate files** | Same name, size or date, confirmed by comparing content (MD5 or CRC-32); always keeps at least one copy |
 | **Invalid shortcuts** | Shortcuts whose program is gone; delete them or point them at the new location |
 | **Registry** | 16 categories of entries that point to missing files, with built-in protection for the parts Windows and installers manage |
 | **Startup programs** | Run keys and startup folders: disable, enable or delete, and spot entries that turned themselves back on |
 | **Installed programs** | Uninstall, change or repair, find entries whose uninstaller is missing, export the list |
 | **Disk analysis** | "This PC" with every drive's capacity; choose a drive and it is analyzed at once: folder tree by size, pie charts of the largest folders and files and of the file types, folder contents, the 100 largest files, empty folders |
-| **Restore** | Every backup CleanSuite made (files and registry), restored in a few clicks |
+| **Restore** | Every backup CleanSuite made (files, registry, startup files, shortcuts), restored in a few clicks; erased browser data cannot be restored |
 | **Scheduler** | Runs the cleaners automatically through Windows Task Scheduler |
 | **Registry compactor** | Measures how much the registry hives would shrink (analysis only) |
 
@@ -118,7 +119,8 @@ How signing is set up: [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) (Arabic).
 
 يبحث عن الملفات المهملة، وآثار الاستخدام، والملفات المكررة، والاختصارات المعطوبة، وعناصر السجل غير الصالحة، ويدير برامج
 بدء التشغيل والبرامج المثبتة، ويعرض ما يشغل مساحة الأقراص برسوم بيانية. كل فحص للقراءة فقط، ولا يُحذف شيء قبل أن تراجع
-النتائج وتؤكد، وكل تغيير يمكن التراجع عنه من صفحة «الاستعادة».
+النتائج وتؤكد. الملفات تُنقل إلى سلة المحذوفات أو نسخة zip، والسجل تُحفظ نسخة منه قبل تعديله. أما بيانات المتصفح وبعض آثار
+النظام فتُمسح نهائيًا، والبرنامج ينبّهك قبلها. تنظيف المتصفحات لعائلة Firefox فقط، ولا يدعم Chrome وEdge.
 
 - **التثبيت:** نزّل `CleanSuite-Setup-<الإصدار>.exe` من [الإصدارات](https://github.com/abosalehg-ui/CleanSuite/releases)
   وشغّله. يحتاج Windows 10 (الإصدار 1809) أو أحدث، 64 بت، ولا يحتاج تثبيت .NET. الإصدارات حتى 1.1.0 غير موقّعة، فقد يظهر

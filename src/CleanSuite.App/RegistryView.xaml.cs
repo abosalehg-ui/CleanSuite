@@ -28,12 +28,12 @@ public partial class RegistryView : UserControl, IToolPage
         _vm.Cleaned += ShowCleaned;
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(_vm.IsBusy) or nameof(_vm.Rows)) Render(); };
         DataContext = _vm;
-        Loc.Instance.LanguageChanged += (_, _) => Render();
+        Loc.Instance.LanguageChanged += (_, _) => Render(renew: true);
         Render();
         // Developer aid: "--auto-scan" starts the (read-only) analysis when this tab is shown, for --snapshot checks.
         Loaded += (_, _) =>
         {
-            if (!_autoStarted && IsVisible && Environment.GetCommandLineArgs().Contains("--auto-scan")) { _autoStarted = true; _vm.ScanCommand.Execute(null); }
+            if (!_autoStarted && IsVisible && StartArgs.AutoScan) { _autoStarted = true; _vm.ScanCommand.Execute(null); }
         };
     }
 
@@ -65,16 +65,18 @@ public partial class RegistryView : UserControl, IToolPage
         };
     }
 
-    private void Render()
+    private void Render() => Render(renew: false);
+
+    private void Render(bool renew)
     {
-        Grid.ItemsSource = null;
-        Grid.ItemsSource = _vm.Rows;
+        GridRows.Set(Grid, _vm.Rows, renew);
         Grid.IsReadOnly = _vm.IsBusy;                                       // no ticking while a scan or clean runs
         ThoroughBox.IsEnabled = !_vm.IsBusy;
         Progress.Visibility = _vm.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         var result = _vm.Result;
         if (_vm.IsBusy) StatusText.Text = Loc.T(_vm.IsChanging ? "RgCleaning" : "RgScanning");
-        else if (_vm.WasCancelled) StatusText.Text = Loc.T("ScanCancelled");
+        else if (_vm.WasCancelled) Theming.Bidi.SetText(StatusText, _vm.CancelledText()
+            + (_vm.CleanWasCancelled && _vm.LastBackup != null ? " " + Loc.F("RgBackupAt", Loc.Ltr(_vm.LastBackup)) : ""));
         else if (result == null)
         {
             StatusText.Text = Loc.T("RgIntro");
@@ -92,7 +94,7 @@ public partial class RegistryView : UserControl, IToolPage
 
     private void ShowCleaned(RegCleanResult res)
     {
-        var msg = Loc.F("RgCleaned", Loc.N0(res.Removed));
+        var msg = (res.Cancelled ? Loc.T("CleanCancelled") + "\n\n" : "") + Loc.F("RgCleaned", Loc.N0(res.Removed));
         if (res.Skipped.Count > 0) msg += "\n" + Loc.F("RgSkipped", Loc.N0(res.Skipped.Count));
         if (res.Failed.Count > 0) msg += "\n" + Loc.F("RgFailed", Loc.N0(res.Failed.Count), Loc.Reason(res.Failed[0].Reason));
         if (res.BackupPath != null) msg += "\n\n" + Loc.F("RgBackupAt", Loc.Ltr(res.BackupPath));
