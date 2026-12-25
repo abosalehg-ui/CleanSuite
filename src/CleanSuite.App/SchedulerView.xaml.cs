@@ -81,7 +81,7 @@ public partial class SchedulerView : UserControl, IToolPage
         };
         kind.IsChecked = true;
         var start = s.IsTimed ? s.Start : DateTime.Now;
-        DateBox.Text = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        DateBox.SelectedDate = start.Date;
         DaysBox.Text = (s.Kind == ScheduleKind.Daily ? s.Interval : 1).ToString(CultureInfo.InvariantCulture);
         WeeksBox.Text = (s.Kind == ScheduleKind.Weekly ? s.Interval : 1).ToString(CultureInfo.InvariantCulture);
         DayOfWeekCombo.SelectedIndex = (int)(s.Kind == ScheduleKind.Weekly ? s.DayOfWeek : start.DayOfWeek);
@@ -138,8 +138,7 @@ public partial class SchedulerView : UserControl, IToolPage
         Schedule s;
         if (KindOnce.IsChecked == true)
         {
-            if (!DateTime.TryParseExact(Digits(DateBox.Text), ["yyyy-MM-dd", "yyyy-M-d"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
-                return Refuse(Loc.F("SdBadDate", DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), DateBox);
+            if (DateBox.SelectedDate is not { } day) return Refuse(Loc.T("SdBadDate"), DateBox);
             s = new Schedule(tasks, ScheduleKind.Once, day.Date + time);
             if (s.Start <= DateTime.Now) return Refuse(Loc.T("SdPast"), DateBox);
         }

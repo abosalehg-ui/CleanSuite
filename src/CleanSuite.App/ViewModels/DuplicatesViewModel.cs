@@ -41,7 +41,6 @@ public sealed class DuplicatesViewModel : ScanCleanViewModel<DupRow>
     public DupScanResult? Result { get; private set; }
     public DupRemovalResult? LastClean { get; private set; }
     public double ElapsedSeconds { get; private set; }
-    public bool WasCancelled { get; private set; }
     /// <summary>Progress of the running scan: "files" (listing) or "hash" (comparing content, in percent).</summary>
     public (string Phase, long Value)? Progress { get; private set; }
     /// <summary>Set by the page's confirmation when removing every copy of some groups was confirmed.</summary>
@@ -62,7 +61,6 @@ public sealed class DuplicatesViewModel : ScanCleanViewModel<DupRow>
     {
         if (_options() is not { } o) return;
         if (o.Roots.Count == 0) { NoRoots?.Invoke(); return; }
-        WasCancelled = false;
         LastClean = null;
         Progress = null;
         Changed?.Invoke();
@@ -86,7 +84,6 @@ public sealed class DuplicatesViewModel : ScanCleanViewModel<DupRow>
         var selected = new HashSet<string>(chosen.Select(r => r.File.FullPath), StringComparer.OrdinalIgnoreCase);
         var mode = _mode();
         bool whole = AllowWholeGroups;
-        WasCancelled = false;
         try
         {
             var res = await Task.Run(() => _clean(groups, selected, mode, whole, ct), ct);
@@ -95,6 +92,7 @@ public sealed class DuplicatesViewModel : ScanCleanViewModel<DupRow>
             var rows = Rows.Where(r => !r.Selected || failed.Contains(r.File.FullPath) || File.Exists(r.File.FullPath)).ToList();
             // A group with a single remaining file is no longer a duplicate group.
             Rows = rows.GroupBy(r => r.GroupNumber).Where(g => g.Count() >= 2).SelectMany(g => g).ToList();
+            if (res.Cancelled) CleanStopped(res.Deleted);
             Cleaned?.Invoke(res);
         }
         finally
@@ -109,7 +107,7 @@ public sealed class DuplicatesViewModel : ScanCleanViewModel<DupRow>
 
     protected override void Cancelled()
     {
-        WasCancelled = true;
+        base.Cancelled();
         Changed?.Invoke();
     }
 

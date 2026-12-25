@@ -1,5 +1,4 @@
 ﻿using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -56,13 +55,12 @@ public partial class ShortcutsView : UserControl, IToolPage
     private void Render()
     {
         var selected = Grid.SelectedItem;
-        Grid.ItemsSource = null;
-        Grid.ItemsSource = _vm.Rows;
+        GridRows.Set(Grid, _vm.Rows);
         if (selected != null && _vm.Rows.Contains(selected)) Grid.SelectedItem = selected;
         Grid.IsReadOnly = _vm.IsBusy;                                       // no ticking while a scan or removal runs
         ModeStartMenu.IsEnabled = ModeDrives.IsEnabled = EmptyFolders.IsEnabled = IncludeRemovable.IsEnabled = !_vm.IsBusy;
         if (_vm.IsBusy) StatusText.Text = Loc.T(_vm.IsChanging ? "ScRemoving" : "ScScanning");
-        else if (_vm.WasCancelled) StatusText.Text = Loc.T("ScanCancelled");
+        else if (_vm.WasCancelled) StatusText.Text = _vm.CancelledText();
         else if (_vm.LastClean is { } res) StatusText.Text = Loc.F("ScDeleted", Loc.N0(res.Succeeded), Loc.N0(res.Failed.Count));
         else if (_vm.Last is { } l) StatusText.Text = Loc.F("ScResult", Loc.N0(l.Items.Count), Loc.N0(l.ShortcutsScanned), Loc.N0(l.FilesScanned));
         else StatusText.Text = Loc.T("ScReady");
@@ -105,11 +103,7 @@ public partial class ShortcutsView : UserControl, IToolPage
 
     private void Open_Click(object sender, RoutedEventArgs e)
     {
-        var item = Selected?.Item;
-        if (item == null) return;
-        var path = item.FullPath;
-        var args = File.Exists(path) ? $"/select,\"{path}\"" : Directory.Exists(item.Folder) ? $"\"{item.Folder}\"" : null;
-        if (args != null) Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+        if (Selected?.Item is { } item) ShellOpen.Reveal(item.FullPath);
     }
 
     private void Grid_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e) => Open_Click(sender, e);

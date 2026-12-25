@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CleanSuite.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CleanSuite.Compat\CleanSuite.Compat.csproj" />
     <ProjectReference Include="..\CleanSuite.Startup\CleanSuite.Startup.csproj" />
     <ProjectReference Include="..\CleanSuite.Shortcuts\CleanSuite.Shortcuts.csproj" />

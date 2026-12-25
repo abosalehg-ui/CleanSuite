@@ -1,5 +1,4 @@
 ﻿using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -79,9 +78,7 @@ public partial class JunkView : UserControl, IToolPage
     /// <summary>"--scan &lt;folder&gt;" (repeatable): scan only these folders and start when the page is shown; "--with-temp" adds the temp folders.</summary>
     private void ApplyCommandLine(string[] args)
     {
-        var folders = new List<string>();
-        for (int i = 0; i < args.Length - 1; i++)
-            if (args[i] == "--scan" && Directory.Exists(args[i + 1])) folders.Add(Path.GetFullPath(args[i + 1]));
+        var folders = StartArgs.ScanFolders;
         if (folders.Count == 0 || args.Contains("--tab") && !args.Contains("junk")) return;
         foreach (var d in _drives) d.IsChecked = false;
         foreach (var f in folders) _folders.Add(f);
@@ -122,9 +119,7 @@ public partial class JunkView : UserControl, IToolPage
             SetStatus(_vm.IsChanging ? () => Loc.T("Cleaning")
                 : () => _vm.Progress > 0 ? Loc.F("ScanningCount", Loc.N0(_vm.Progress)) : Loc.T("Scanning"));
         else if (_vm.WasCancelled)
-            SetStatus(_vm.CleanWasCancelled
-                ? () => Loc.T("CleanCancelled") + " " + Loc.F("CleanCancelledCount", Loc.N0(_vm.CancelledRemoved))
-                : () => Loc.T("ScanCancelled"));
+            SetStatus(() => _vm.CancelledText("CleanCancelledCount"));
         else if (_vm.LastClean is { } c)
             SetStatus(() => Loc.F("CleanStatus", Loc.N0(c.Deleted), Loc.FormatSize(c.BytesFreed), Loc.N0(c.Failed.Count), Loc.N0(c.EmptyFoldersRemoved)));
         else if (_vm.Result is { } r)
@@ -164,7 +159,7 @@ public partial class JunkView : UserControl, IToolPage
 
     private void ShowCleaned(JunkRemovalResult res)
     {
-        var msg = Loc.F("CleanReport", Loc.N0(res.Deleted), Loc.FormatSize(res.BytesFreed), Loc.N0(res.Failed.Count), Loc.N0(res.EmptyFoldersRemoved));
+        var msg = (res.Cancelled ? Loc.T("CleanCancelled") + "\n\n" : "") + Loc.F("CleanReport", Loc.N0(res.Deleted), Loc.FormatSize(res.BytesFreed), Loc.N0(res.Failed.Count), Loc.N0(res.EmptyFoldersRemoved));
         if (res.ZipPath != null) msg += "\n\n" + Loc.F("CleanReportBackup", Loc.Ltr(res.ZipPath));
         msg += "\n\n" + Loc.F("CleanReportJournal", Loc.Ltr(res.JournalPath));
         if (res.Failed.Count > 0)
@@ -262,9 +257,7 @@ public partial class JunkView : UserControl, IToolPage
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        var row = Highlighted().FirstOrDefault();
-        if (row == null) return;
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.Item.FullPath}\"") { UseShellExecute = true });
+        if (Highlighted().FirstOrDefault() is { } row) ShellOpen.Reveal(row.Item.FullPath);
     }
 
     /// <summary>Adds the highlighted file names to CleanSuite's own ignore list (never to the original's files).</summary>

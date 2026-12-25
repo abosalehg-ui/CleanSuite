@@ -52,8 +52,8 @@
                 <TextBlock Text="{loc:T SdWhenHeader}" Style="{StaticResource LabelText}" Margin="0,0,0,6" />
                 <StackPanel Style="{StaticResource Row}">
                     <RadioButton x:Name="KindOnce" Content="{loc:T SdOnce}" Style="{StaticResource Choice}" Checked="Kind_Checked" />
-                    <TextBox x:Name="DateBox" AutomationProperties.Name="{loc:T SdOnce}" Width="110" Style="{StaticResource Number}" ToolTip="{loc:T SdDateTip}"
-                             IsEnabled="{Binding IsChecked, ElementName=KindOnce}" />
+                    <DatePicker x:Name="DateBox" AutomationProperties.Name="{loc:T SdDateTip}" Width="150" Margin="6,0" VerticalAlignment="Center"
+                                FlowDirection="LeftToRight" ToolTip="{loc:T SdDateTip}" IsEnabled="{Binding IsChecked, ElementName=KindOnce}" />
                 </StackPanel>
                 <StackPanel Style="{StaticResource Row}">
                     <RadioButton x:Name="KindDaily" Content="{loc:T SdDaily}" Style="{StaticResource Choice}" Checked="Kind_Checked" />
@@ -68,7 +68,7 @@
                 </StackPanel>
                 <StackPanel Style="{StaticResource Row}">
                     <RadioButton x:Name="KindMonthly" Content="{loc:T SdMonthly}" Style="{StaticResource Choice}" Checked="Kind_Checked" />
-                    <ComboBox x:Name="DayOfMonthCombo" Width="70" Margin="6,0" VerticalAlignment="Center" FlowDirection="LeftToRight"
+                    <ComboBox x:Name="DayOfMonthCombo" AutomationProperties.Name="{loc:T SdMonthly}" Width="70" Margin="6,0" VerticalAlignment="Center" FlowDirection="LeftToRight"
                               IsEnabled="{Binding IsChecked, ElementName=KindMonthly}" SelectionChanged="DayOfMonth_Changed" />
                     <TextBlock x:Name="MonthNote" Text="{loc:T SdMonthNote}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Visibility="Collapsed" />
                 </StackPanel>

@@ -182,7 +182,7 @@
     <value>No backups yet.</value>
   </data>
   <data name="HmBackupNote" xml:space="preserve">
-    <value>Removed files and registry data can be brought back from the Restore page.</value>
+    <value>Registry changes and zip backups are restored from the Restore page; files sent to the Recycle Bin from the Recycle Bin. Erased history is gone for good.</value>
   </data>
   <data name="HmSchedule" xml:space="preserve">
     <value>Scheduled cleanup</value>
@@ -1007,10 +1007,10 @@
     <value>Program plug-ins (applications.ini)</value>
   </data>
   <data name="HsBlockedTip" xml:space="preserve">
-    <value>Not implemented: the analysis of this part was stopped by the automated safety system.</value>
+    <value>These browsers are not supported yet. Clear their history in the browser's own settings.</value>
   </data>
   <data name="HsUnavailableNote" xml:space="preserve">
-    <value>These parts of the original were not reimplemented.</value>
+    <value>CleanSuite does not clean these yet. Clear a browser's history in its own settings.</value>
   </data>
   <data name="HsColItem" xml:space="preserve">
     <value>Item</value>
@@ -1632,7 +1632,7 @@
     <value>Time:</value>
   </data>
   <data name="SdDateTip" xml:space="preserve">
-    <value>Date as year-month-day</value>
+    <value>Date of the run</value>
   </data>
   <data name="SdSave" xml:space="preserve">
     <value>Save schedule</value>
@@ -1659,7 +1659,7 @@
     <value>A task named «{0}» exists that this program cannot read; saving replaces it.</value>
   </data>
   <data name="SdWhat" xml:space="preserve">
-    <value>A scheduled run uses the choices each tab starts with and removes what that tab would select after a scan. Junk files and invalid shortcuts go to the Recycle Bin; the registry is cleaned only in the low-risk categories (recent-item lists, sounds, help files, fonts, application paths, Start menu), and its data is exported to a .reg backup first (see the Restore tab); the history items checked by default are cleaned and their files deleted permanently. A run is skipped while CleanSuite is open. Each run is recorded in {0}.</value>
+    <value>A scheduled run uses the choices each tab starts with and removes what that tab would select after a scan. Junk files and invalid shortcuts go to the Recycle Bin; the registry is cleaned only in the low-risk categories (recent-item lists, sounds, help files, fonts, application paths, Start menu), and its data is exported to a .reg backup first (see the Restore tab); the history items checked by default are cleaned and their files deleted permanently, including Firefox cookies when Firefox is closed, so web sites sign you out. A run is skipped while CleanSuite is open. Each run is recorded in {0}.</value>
   </data>
   <data name="SdSaved" xml:space="preserve">
     <value>Schedule saved.</value>
@@ -1677,7 +1677,7 @@
     <value>Enter a whole number from 1 to {0}.</value>
   </data>
   <data name="SdBadDate" xml:space="preserve">
-    <value>Enter the date as year-month-day, for example {0}.</value>
+    <value>Choose the date of the run.</value>
   </data>
   <data name="SdPast" xml:space="preserve">
     <value>That time has already passed. A one-time schedule must be in the future.</value>
@@ -2221,5 +2221,41 @@
   </data>
   <data name="SizeTB" xml:space="preserve">
     <value>{0:N2} TB</value>
+  </data>
+  <data name="R_BrowserRunning" xml:space="preserve">
+    <value>the browser is running; close it and try again</value>
+  </data>
+  <data name="CleanCancelledDone" xml:space="preserve">
+    <value>{0} item(s) had already been done.</value>
+  </data>
+  <data name="HsPluginsTip" xml:space="preserve">
+    <value>The per-program cleaners of the original program are not supported yet.</value>
+  </data>
+  <data name="HsBackupNote" xml:space="preserve">
+    <value>This backup contains the lists that were erased. Delete it on the Restore page when you no longer need it.</value>
+  </data>
+  <data name="RsKind_StartupFiles" xml:space="preserve">
+    <value>Startup files</value>
+  </data>
+  <data name="RsKind_Shortcuts" xml:space="preserve">
+    <value>Shortcuts</value>
+  </data>
+  <data name="RsFolderConfirm_StartupFiles" xml:space="preserve">
+    <value>Put these files back into the Startup folder? They run at every sign-in. A file that is there now is not replaced.</value>
+  </data>
+  <data name="RsFolderConfirm_Shortcuts" xml:space="preserve">
+    <value>Restore these shortcuts as they were? The current ones are backed up first.</value>
+  </data>
+  <data name="RsPlaceUnknown" xml:space="preserve">
+    <value>original location unknown</value>
+  </data>
+  <data name="RsFilesUnverified" xml:space="preserve">
+    <value>Warning: it cannot be verified that CleanSuite made this backup and that it is unchanged (also true for backups of version 1.1 and earlier). Check the locations above.</value>
+  </data>
+  <data name="RsRetention" xml:space="preserve">
+    <value>Delete backups and journals older than {0} days for good each time CleanSuite starts</value>
+  </data>
+  <data name="RsRetentionConfirm" xml:space="preserve">
+    <value>From the next start, CleanSuite deletes its own backups and journals older than {0} days for good. What they contain can then no longer be restored.&#xA;&#xA;Turn this on?</value>
   </data>
 </root>

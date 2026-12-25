@@ -23,7 +23,6 @@ public sealed class RegistryViewModel : ScanCleanViewModel<RegistryRow>
 
     public RegScanResult? Result { get; private set; }
     public string? LastBackup { get; private set; }
-    public bool WasCancelled { get; private set; }
 
     /// <summary>A scan finished (rows replaced).</summary>
     public event Action? Scanned;
@@ -32,7 +31,6 @@ public sealed class RegistryViewModel : ScanCleanViewModel<RegistryRow>
 
     protected override async Task ScanAsync(CancellationToken ct)
     {
-        WasCancelled = false;
         var o = _options();
         var result = await Task.Run(() => _scan(o, ct), ct);
         Result = result;
@@ -46,14 +44,15 @@ public sealed class RegistryViewModel : ScanCleanViewModel<RegistryRow>
         var findings = chosen.Select(r => r.Finding).ToList();
         var res = await Task.Run(() => _clean(findings, ct), ct);
         LastBackup = res.BackupPath;
-        var done = findings.Except(res.Skipped).Except(res.Failed.Select(f => f.Finding)).ToHashSet();
+        var done = findings.Except(res.Skipped).Except(res.Remaining).Except(res.Failed.Select(f => f.Finding)).ToHashSet();
         Rows = Rows.Where(r => !done.Contains(r.Finding)).ToList();
+        if (res.Cancelled) CleanStopped(res.Removed);
         Cleaned?.Invoke(res);
     }
 
     protected override void Cancelled()
     {
-        WasCancelled = true;
+        base.Cancelled();
         Scanned?.Invoke();
     }
 }

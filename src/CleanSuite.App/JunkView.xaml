@@ -104,7 +104,7 @@
                 <Button Content="{loc:T Invert}" Command="{Binding InvertCommand}" />
             </StackPanel>
             <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="160" Height="6" Margin="8,0,0,0" Visibility="Hidden" IsIndeterminate="True" />
-            <TextBlock theming:Live.Announce="True" x:Name="StatusText" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+            <TextBlock theming:Live.Announce="True" x:Name="StatusText" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
         </DockPanel>
 
         <!-- Results -->

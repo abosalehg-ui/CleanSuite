@@ -16,6 +16,10 @@
             </WrapPanel>
         </Border>
 
+        <CheckBox x:Name="RetentionBox" DockPanel.Dock="Bottom" Click="Retention_Click" Margin="0,10,0,0">
+            <TextBlock x:Name="RetentionText" TextWrapping="Wrap" />
+        </CheckBox>
+
         <TextBlock theming:Live.Announce="True" x:Name="StatusText" DockPanel.Dock="Bottom" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,10,0,0" />
 
         <DataGrid x:Name="Grid" theming:Empty.Text="{loc:T EmRestore}" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column"

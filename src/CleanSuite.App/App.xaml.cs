@@ -69,6 +69,7 @@ public partial class App : Application
         var main = new MainWindow();
         MainWindow = main;
         main.Show();
+        if (Ui.DeleteOldBackups) Task.Run(() => CleanSuite.Restore.BackupRetention.DeleteOld());
     }
 
     protected override void OnExit(ExitEventArgs e)

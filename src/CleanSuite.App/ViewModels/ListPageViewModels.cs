@@ -125,6 +125,9 @@ public sealed class RestoreViewModel : ListPageViewModel<BackupItem>
     public Task<BackupCatalog.RegistryRestoreResult?> RestoreRegistryAsync(BackupItem backup) =>
         ChangeAsync(_ => BackupCatalog.RestoreRegistry(backup));
 
+    public Task<CleanSuite.Safety.JunkBackupArchive.RestoreReport?> RestoreFolderAsync(BackupItem backup) =>
+        ChangeAsync(_ => BackupCatalog.RestoreFolder(backup));
+
     /// <summary>
     /// Runs a step that only reads (e.g. listing a backup's entries) under the busy flag. A backup that cannot be read (damaged,
     /// gone, access denied) is rethrown to the page, which names the file; default when the page is busy.

@@ -18,8 +18,11 @@
         <TextBlock Text="{loc:T AboutText}" TextWrapping="Wrap" Margin="0,0,0,8" />
         <TextBlock Text="{loc:T AboutLicense}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,20" />
         <DockPanel LastChildFill="False">
-            <Button DockPanel.Dock="Left" Content="{loc:T AboutDeveloper}" Click="Developer_Click" Margin="0"
-                    ToolTip="{x:Static local:AboutWindow.DeveloperPage}" />
+            <Button DockPanel.Dock="Left" Content="{loc:T AboutDeveloper}" Click="Developer_Click" Margin="0">
+                <Button.ToolTip>
+                    <ToolTip FlowDirection="LeftToRight" Content="{x:Static local:AboutWindow.DeveloperPage}" />
+                </Button.ToolTip>
+            </Button>
             <Button DockPanel.Dock="Right" Content="{loc:T Close}" Click="Close_Click" IsDefault="True" IsCancel="True" Margin="0"
                     Style="{StaticResource AccentButton}" />
         </DockPanel>

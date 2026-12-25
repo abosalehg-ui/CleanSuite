@@ -37,11 +37,6 @@ public sealed class JunkViewModel : ScanCleanViewModel<JunkRow>
     public JunkRemovalResult? LastClean { get; private set; }
     public IReadOnlyList<string> TempFolders { get; private set; } = Array.Empty<string>();
     public double ElapsedSeconds { get; private set; }
-    public bool WasCancelled { get; private set; }
-    /// <summary>The last cancelled operation was a clean (not a scan).</summary>
-    public bool CleanWasCancelled { get; private set; }
-    /// <summary>Files removed before a clean was cancelled.</summary>
-    public int CancelledRemoved { get; private set; }
     /// <summary>Files looked at so far by the running scan.</summary>
     public long Progress { get; private set; }
 
@@ -74,7 +69,6 @@ public sealed class JunkViewModel : ScanCleanViewModel<JunkRow>
     {
         var input = _input();
         if (input.Roots.Count == 0 && !input.Options.CleanTempFolders) { NothingToScan?.Invoke(); return; }
-        WasCancelled = CleanWasCancelled = false;
         LastClean = null;
         Progress = 0;
         Rows = Array.Empty<JunkRow>();
@@ -100,31 +94,22 @@ public sealed class JunkViewModel : ScanCleanViewModel<JunkRow>
             TempFolders = TempFolders,
             DeleteEmptyTempFolders = input.Options.DeleteEmptyTempFolders && input.Options.CleanTempFolders,
         };
-        CancelledRemoved = 0;
-        WasCancelled = CleanWasCancelled = false;
         try
         {
             var res = await Task.Run(() => _clean(req, ct), ct);
             LastClean = res;
             DropRemoved(chosen);
+            if (res.Cancelled) CleanStopped(res.Deleted);
             Cleaned?.Invoke(res);
-        }
-        catch (OperationCanceledException)
-        {
-            // Files removed before the cancel are gone: drop their rows and say how many there were.
-            CancelledRemoved = DropRemoved(chosen);
-            CleanWasCancelled = true;
-            throw;
         }
         finally { Changed?.Invoke(); }
     }
 
-    /// <summary>Removes the rows whose file no longer exists; returns how many.</summary>
-    private int DropRemoved(IReadOnlyList<JunkRow> chosen)
+    /// <summary>Removes the rows whose file no longer exists.</summary>
+    private void DropRemoved(IReadOnlyList<JunkRow> chosen)
     {
         var gone = chosen.Where(r => !File.Exists(r.Item.FullPath)).ToHashSet();
         if (gone.Count > 0) Rows = Rows.Where(r => !gone.Contains(r)).ToList();
-        return gone.Count;
     }
 
     /// <summary>Takes rows out of the list (excluded with "Always exclude").</summary>
@@ -138,7 +123,7 @@ public sealed class JunkViewModel : ScanCleanViewModel<JunkRow>
 
     protected override void Cancelled()
     {
-        WasCancelled = true;
+        base.Cancelled();
         Changed?.Invoke();
     }
 

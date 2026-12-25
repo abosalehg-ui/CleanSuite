@@ -1,9 +1,8 @@
-﻿using System.ComponentModel;
-using System.IO;
-using System.Runtime.CompilerServices;
+﻿using System.IO;
 using System.Windows;
 using CleanSuite.App.Localization;
 using CleanSuite.App.Theming;
+using CleanSuite.App.ViewModels;
 using CleanSuite.Safety;
 
 namespace CleanSuite.App;
@@ -141,7 +140,7 @@ public partial class RestoreWindow : Window
     }
 }
 
-public sealed class RestoreRow : INotifyPropertyChanged
+public sealed class RestoreRow : ViewModelBase
 {
     private bool _isChecked;
 
@@ -164,7 +163,7 @@ public sealed class RestoreRow : INotifyPropertyChanged
     public bool IsChecked
     {
         get => _isChecked;
-        set { if (_isChecked != value) { _isChecked = value; OnChanged(); } }
+        set => Set(ref _isChecked, value);
     }
 
     /// <summary>Destination and whether a file is there now. Touches only the file system, so it runs on a background thread.</summary>
@@ -190,11 +189,8 @@ public sealed class RestoreRow : INotifyPropertyChanged
     {
         StatusText = Entry.OriginalPath == null ? Loc.Reason(Entry.Problem ?? "original location unknown")
                                                 : Loc.T(Exists ? "StatusExistsNow" : "StatusRestorable");
-        OnChanged(nameof(StatusText));
-        OnChanged(nameof(SizeText));
-        OnChanged(nameof(ModifiedText));
+        Raise(nameof(StatusText));
+        Raise(nameof(SizeText));
+        Raise(nameof(ModifiedText));
     }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using CleanSuite.App.Localization;
@@ -58,7 +56,7 @@ public partial class StartupView : UserControl, IToolPage
         var entries = _vm.Items;
         var selected = (Grid.SelectedItem as StartupRow)?.Entry.Identity;
         var rows = entries.Where(e => HideMicrosoft.IsChecked != true || !e.IsMicrosoft).Select(e => new StartupRow(e)).ToList();
-        Grid.ItemsSource = rows;
+        GridRows.Set(Grid, rows);
         Grid.SelectedItem = rows.FirstOrDefault(r => r.Entry.Identity == selected);
         if (!_vm.IsBusy)
         {
@@ -114,10 +112,7 @@ public partial class StartupView : UserControl, IToolPage
 
     private void Open_Click(object sender, RoutedEventArgs e)
     {
-        var path = Selected?.TargetPath;
-        if (path == null) return;
-        var args = File.Exists(path) ? $"/select,\"{path}\"" : Directory.Exists(Path.GetDirectoryName(path)) ? $"\"{Path.GetDirectoryName(path)}\"" : null;
-        if (args != null) Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+        ShellOpen.Reveal(Selected?.TargetPath);
     }
 
     private void Grid_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e) => Open_Click(sender, e);

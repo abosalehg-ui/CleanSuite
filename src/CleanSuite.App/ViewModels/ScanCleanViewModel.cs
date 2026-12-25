@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using CleanSuite.App.Localization;
 
 namespace CleanSuite.App.ViewModels;
 
@@ -29,7 +30,7 @@ public abstract class ScanCleanViewModel<TRow> : ToolViewModel, IScanCleanComman
 
     protected ScanCleanViewModel()
     {
-        ScanCommand = new AsyncRelayCommand(() => Run(ScanAsync, changing: false), () => !IsBusy);
+        ScanCommand = new AsyncRelayCommand(() => Run(ct => { Restart(); return ScanAsync(ct); }, changing: false), () => !IsBusy);
         CleanCommand = new AsyncRelayCommand(CleanSelectedAsync, () => CanClean);
         SelectAllCommand = new RelayCommand(() => SetAll(_ => true), () => !IsBusy && _rows.Count > 0);
         SelectNoneCommand = new RelayCommand(() => SetAll(_ => false), () => !IsBusy && _rows.Count > 0);
@@ -71,6 +72,37 @@ public abstract class ScanCleanViewModel<TRow> : ToolViewModel, IScanCleanComman
     public bool CanClean => !IsBusy && _selectedCount > 0;
     public int SelectedCount => _selectedCount;
 
+    /// <summary>The last operation was cancelled.</summary>
+    public bool WasCancelled { get; private set; }
+    /// <summary>The last cancelled operation was a clean (not a scan).</summary>
+    public bool CleanWasCancelled { get; private set; }
+    /// <summary>What a clean had done before it was cancelled.</summary>
+    public int CancelledRemoved { get; private set; }
+
+    /// <summary>The status line after a cancel: a scan, or a clean with what it had done until then.</summary>
+    /// <param name="countKey">The sentence with the count ("… file(s) had already been removed").</param>
+    public string CancelledText(string countKey = "CleanCancelledDone") => !CleanWasCancelled ? Loc.T("ScanCancelled")
+        : Loc.T("CleanCancelled") + (CancelledRemoved > 0 ? " " + Loc.F(countKey, Loc.N0(CancelledRemoved)) : "");
+
+    private void Restart()
+    {
+        WasCancelled = CleanWasCancelled = false;
+        CancelledRemoved = 0;
+    }
+
+    /// <summary>Called by a page whose clean was stopped half-way: its result still says what was done.</summary>
+    protected void CleanStopped(int removed)
+    {
+        WasCancelled = CleanWasCancelled = true;
+        CancelledRemoved = removed;
+    }
+
+    protected override void Cancelled()
+    {
+        WasCancelled = true;
+        CleanWasCancelled = IsChanging;
+    }
+
     protected abstract Task ScanAsync(CancellationToken ct);
     protected abstract Task CleanAsync(IReadOnlyList<TRow> chosen, CancellationToken ct);
 
@@ -87,7 +119,7 @@ public abstract class ScanCleanViewModel<TRow> : ToolViewModel, IScanCleanComman
     {
         var chosen = _rows.Where(r => r.Selected).ToList();
         if (chosen.Count == 0 || Confirm?.Invoke(chosen) == false) return Task.CompletedTask;
-        return Run(ct => CleanAsync(chosen, ct), changing: true);
+        return Run(ct => { Restart(); return CleanAsync(chosen, ct); }, changing: true);
     }
 
     /// <summary>Applies a check to every row, announcing the change once at the end.</summary>
