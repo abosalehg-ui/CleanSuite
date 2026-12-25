@@ -4,6 +4,8 @@ All notable changes to CleanSuite. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
 ### Privacy
 
 - Erasing Firefox's history now also removes what current versions keep elsewhere: the list of visited sites, what was typed in
@@ -37,10 +39,10 @@ All notable changes to CleanSuite. Versions follow [Semantic Versioning](https:/
 
 ### Code signing
 
-- Release builds sign `CleanSuite.App.exe`, `CleanSuite.Cli.exe`, the uninstaller and the setup with Authenticode through
-  SignPath (free signing for open-source projects by SignPath Foundation), so Smart App Control no longer blocks them
-  ("An Application Control policy has blocked this file", error 4551). Every signature is checked before the release is
-  drafted; without the SignPath secret the release is built unsigned as before. Setup: `docs/CODE_SIGNING.md`.
+- Release builds are ready to sign `CleanSuite.App.exe`, `CleanSuite.Cli.exe`, the uninstaller and the setup with Authenticode
+  through SignPath (free signing for open-source projects by SignPath Foundation), and check every signature before the
+  release is drafted. Signing starts once the project's application is approved; until then releases stay unsigned, and
+  Smart App Control blocks them (error 4551). Setup: `docs/CODE_SIGNING.md`.
 - Every program file carries the product name CleanSuite and the plain version number (no commit hash).
 - `build.ps1` can run in steps (`-SkipInstaller`, `-PrepareUninstaller`, `-SkipPublish`, `-SignedUninstallerDir`) so files
   can be signed in between.
