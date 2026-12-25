@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <!-- CRC-32 (same IEEE polynomial as the original) and XxHash64 for the partial pre-check, vectorised. -->
-    <PackageReference Include="System.IO.Hashing" Version="10.0.13" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
   </ItemGroup>
 
   <PropertyGroup>
