@@ -124,7 +124,7 @@ Release builds (a `v*` tag) are signed with Authenticode through SignPath when t
 | `CleanSuite.Uninstall` | Uninstall Manager: the three Uninstall keys with the original's filters; Uninstall/Change/Repair; Remove Entry after a verified .reg export; list report |
 | `CleanSuite.App` | WPF desktop app: side bar (Cleaning: Junk files, Erase history, Duplicate files, Invalid shortcuts; System: Registry, Startup programs, Installed programs; Tools: Disk analysis, Restore, Scheduler) and a read-only home page. Every page implements `IToolPage`; the state of the scan → review → clean pages is in `ViewModels/ScanCleanViewModel` (junk, duplicates, history, shortcuts, registry) and of the list pages in `ListPageViewModel` (startup, installed programs, backups), both on `ToolViewModel`. Vector icons drawn in code (no image files, no emoji); status chips; empty-list hints; Windows 11 Mica backdrop; Arabic/English (resx), system/light/dark themes |
 | `CleanSuite.Cli` | Read-only: `junk scan`, `junk settings`, `junk backup list`, `plugins decode`, `shortcuts scan`, `uninstall list`, `registry scan`, `duplicates scan` |
-| `tests/CleanSuite.Tests` | 269 tests: reference tests T1–T15 plus every engine, the safety layer and its hardening, backups, journal, the page view models, localization and culture (synthetic data in temp sandboxes and a private registry hive only; no real task is registered) |
+| `tests/CleanSuite.Tests` | 304 tests: reference tests T1–T15 plus every engine, the safety layer and its hardening, backups, journal, the page view models, localization and culture (synthetic data in temp sandboxes and a private registry hive only; no real task is registered) |
 
 ## CLI
 
