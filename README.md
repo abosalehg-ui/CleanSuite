@@ -47,7 +47,7 @@ It needs 64-bit Windows 10 version 1809 or later; .NET does not have to be insta
 without administrator rights (or for all users if you choose), and uninstalling keeps your backups unless you ask to
 delete them.
 
-Releases up to 1.1.0 are not signed. SmartScreen may show "Windows protected your PC" (choose **More info** → **Run
+Releases are not signed yet. SmartScreen may show "Windows protected your PC" (choose **More info** → **Run
 anyway**), and on a computer with **Smart App Control** turned on Windows refuses to run the program ("An Application
 Control policy has blocked this file", error 4551). Signed releases are on the way; see the
 [code signing policy](#code-signing-policy).
@@ -123,7 +123,7 @@ How signing is set up: [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) (Arabic).
 النظام فتُمسح نهائيًا، والبرنامج ينبّهك قبلها. تنظيف المتصفحات لعائلة Firefox فقط، ولا يدعم Chrome وEdge.
 
 - **التثبيت:** نزّل `CleanSuite-Setup-<الإصدار>.exe` من [الإصدارات](https://github.com/abosalehg-ui/CleanSuite/releases)
-  وشغّله. يحتاج Windows 10 (الإصدار 1809) أو أحدث، 64 بت، ولا يحتاج تثبيت .NET. الإصدارات حتى 1.1.0 غير موقّعة، فقد يظهر
+  وشغّله. يحتاج Windows 10 (الإصدار 1809) أو أحدث، 64 بت، ولا يحتاج تثبيت .NET. الإصدارات غير موقّعة حتى الآن، فقد يظهر
   تحذير SmartScreen (اختر «مزيد من المعلومات» ثم «التشغيل على أي حال»)، وفي جهاز مفعَّل فيه **التحكم الذكي في التطبيقات**
   (Smart App Control) يمنع Windows تشغيل البرنامج (الخطأ 4551). الإصدارات الموقّعة قادمة.
 - **سياسة التوقيع:** توقيع مجاني من [SignPath.io](https://about.signpath.io) بشهادة من
