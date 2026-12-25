@@ -21,6 +21,10 @@ public static class JunkBackupArchive
 
     public sealed record ManifestEntry(string Entry, string OriginalPath, long Size, DateTime LastWriteUtc);
 
+    /// <summary>
+    /// Writes the backup and reads it back; <paramref name="archived"/> gets the files that are safely in it. When it is cancelled
+    /// or fails half-way, the unfinished zip is removed again (nothing has been deleted at that point) and the exception goes on.
+    /// </summary>
     public static string Create(string folder, IReadOnlyList<RemovalItem> items, OperationJournal journal, out List<RemovalItem> archived,
         CancellationToken ct = default, string prefix = "Jnk")
     {
@@ -29,6 +33,19 @@ public static class JunkBackupArchive
         var path = Path.Combine(folder, name);
         for (int n = 1; File.Exists(path); n++) path = Path.Combine(folder, Path.GetFileNameWithoutExtension(name) + $"({n}).zip");
 
+        try { return Write(path, items, journal, out archived, ct); }
+        catch (Exception e)
+        {
+            bool gone = true;
+            try { File.Delete(path); }
+            catch (Exception d) when (d is IOException or UnauthorizedAccessException) { gone = false; }
+            journal.Record("archive-abandoned", path, gone, error: e.Message);
+            throw;
+        }
+    }
+
+    private static string Write(string path, IReadOnlyList<RemovalItem> items, OperationJournal journal, out List<RemovalItem> archived, CancellationToken ct)
+    {
         archived = new List<RemovalItem>();
         var manifest = new List<ManifestEntry>();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -206,7 +223,7 @@ public static class JunkBackupArchive
     /// <summary>
     /// Restores the given entries to their original paths, or below <paramref name="targetFolder"/> when set (original
     /// folder structure kept, drive letter as first folder). Never writes into protected system folders or the Startup
-    /// folders; every file is journaled.
+    /// folders, also when a folder on the way is a link to one of them; every file is journaled.
     /// </summary>
     public static RestoreReport RestoreEntries(string zipPath, IReadOnlyList<BackupEntry> entries, bool overwrite = false,
         string? targetFolder = null, ProtectedPaths? protectedPaths = null, string? journalBase = null)
@@ -232,7 +249,24 @@ public static class JunkBackupArchive
                 journal.Record("restore", dest, false, backupRef: zipPath, error: why);
                 continue;
             }
+            // The same rules for where Windows would really write: a folder on the way may be a link to a protected or Startup folder.
+            var real = ProtectedPaths.RealDestination(dest);
+            if (real != null && !real.Equals(dest, StringComparison.OrdinalIgnoreCase)
+                && ((prot.Check(real) is { } realWhy && realWhy.StartsWith("protected system", StringComparison.Ordinal))
+                    || RefusedDestination(real, trusted) != null))
+            {
+                why = "protected location reached through a link or short name: " + real;
+                skipped.Add((dest, why));
+                journal.Record("restore", dest, false, backupRef: zipPath, error: why);
+                continue;
+            }
             if (File.Exists(dest) && !overwrite) { skipped.Add((dest, "exists")); continue; }
+            if (new FileInfo(dest).LinkTarget != null)                                   // writing would go to the file the link names
+            {
+                skipped.Add((dest, "reparse point"));
+                journal.Record("restore", dest, false, backupRef: zipPath, error: "reparse point");
+                continue;
+            }
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);

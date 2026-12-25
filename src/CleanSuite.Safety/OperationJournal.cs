@@ -44,9 +44,16 @@ public sealed class OperationJournal : IDisposable
     public static string DefaultBaseFolder =>
         CleanSuitePaths.Journal;
 
+    /// <summary>Lines written so far (tells whether a step already journaled its own outcome).</summary>
+    public int Count { get; private set; }
+
     public void Record(JournalEntry entry)
     {
-        lock (_lock) _writer.WriteLine(JsonSerializer.Serialize(entry, Json));
+        lock (_lock)
+        {
+            _writer.WriteLine(JsonSerializer.Serialize(entry, Json));
+            Count++;
+        }
     }
 
     public void Record(string action, string target, bool success, string? backupRef = null, string? error = null) =>

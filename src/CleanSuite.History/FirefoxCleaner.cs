@@ -41,12 +41,23 @@ public sealed class FirefoxCleaner
     };
 
     /// <summary>
-    /// The 12 statements the original runs on places.sqlite (EXPIRE_NEVER = 4, EXPIRE_SESSION = 0), with one correction: the original tests
-    /// SUBSTR(h.url,0,6), but SQLite counts from 1, so that reads five characters and never equals "place:" — saved queries
-    /// ("place:" URLs, the bookmark toolbar's smart folders) were deleted. SUBSTR(h.url,1,6) is what Firefox itself uses.
+    /// The statements that clean places.sqlite. The base is the original's 12 (EXPIRE_NEVER = 4, EXPIRE_SESSION = 0), with one
+    /// correction: the original tests SUBSTR(h.url,0,6), but SQLite counts from 1, so that reads five characters and never equals
+    /// "place:" — saved queries ("place:" URLs, the bookmark toolbar's smart folders) were deleted. SUBSTR(h.url,1,6) is what
+    /// Firefox itself uses. Added for what later Firefox versions store: the visit counters of the bookmarks that stay, what was typed
+    /// in the address bar, the reading times and searches (moz_places_metadata…) and the list of visited sites (moz_origins, which
+    /// replaced moz_hosts in Firefox 62; moz_hosts is still used by older relatives such as Pale Moon). A statement whose table or
+    /// column a browser does not have is skipped on its own (<see cref="SqlBatchAction"/>), so each column has its own UPDATE.
     /// </summary>
     public static readonly IReadOnlyList<string> PlacesStatements = new[]
     {
+        // First: the next statement copies visit_count into frecency, which would keep the number of visits.
+        "UPDATE moz_places SET visit_count = 0;",
+        "UPDATE moz_places SET last_visit_date = NULL;",
+        "UPDATE moz_places SET typed = 0;",
+        "DELETE FROM moz_places_metadata;",
+        "DELETE FROM moz_places_metadata_search_queries;",
+        "DELETE FROM moz_inputhistory;",
         "UPDATE moz_places SET frecency = -MAX(visit_count, 1) WHERE id IN(SELECT h.id FROM moz_places h WHERE EXISTS (SELECT id FROM moz_bookmarks WHERE fk = h.id) OR EXISTS (SELECT id FROM moz_annos WHERE place_id = h.id AND expiration = 4));",
         "DELETE FROM moz_historyvisits;",
         "DELETE FROM moz_places WHERE id IN (SELECT h.id FROM moz_places h LEFT OUTER JOIN moz_historyvisits v ON h.id = v.place_id LEFT OUTER JOIN moz_bookmarks b ON h.id = b.fk WHERE v.id IS NULL AND b.id IS NULL AND SUBSTR(h.url,1,6) <> 'place:' );",
@@ -56,9 +67,10 @@ public sealed class FirefoxCleaner
         "DELETE FROM moz_items_annos WHERE id IN (SELECT t.id FROM moz_items_annos t JOIN moz_anno_attributes n ON t.anno_attribute_id = n.id WHERE n.name = 'URIProperties/characterSet' );",
         "DELETE FROM moz_items_annos WHERE id IN (SELECT a.id FROM moz_items_annos a LEFT OUTER JOIN moz_bookmarks b ON a.item_id = b.id WHERE b.id IS NULL);",
         "DELETE FROM moz_anno_attributes WHERE id NOT IN (SELECT DISTINCT a.id FROM moz_anno_attributes a JOIN moz_annos b ON b.anno_attribute_id = a.id JOIN moz_places p ON b.place_id = p.id) AND id NOT IN (SELECT DISTINCT a.id FROM moz_anno_attributes a JOIN moz_items_annos c ON c.anno_attribute_id = a.id JOIN moz_bookmarks p ON c.item_id = p.id);",
-        "DELETE FROM moz_inputhistory WHERE place_id IN (SELECT i.place_id FROM moz_inputhistory i LEFT OUTER JOIN moz_places h ON i.place_id = h.id WHERE h.id IS NULL);",
         "UPDATE moz_places SET frecency = 0 WHERE id IN (SELECT h.id FROM moz_places h LEFT OUTER JOIN moz_bookmarks b ON h.id = b.fk WHERE frecency < 0 AND (b.parent IN (SELECT annos.item_id FROM moz_anno_attributes attrs JOIN moz_items_annos annos ON attrs.id = annos.anno_attribute_id WHERE attrs.name = 'livemark/feedURI') AND visit_count = 0) OR SUBSTR(h.url,1,6) = 'place:');",
-        "delete from moz_hosts;",
+        "UPDATE moz_places SET recalc_frecency = 1;",
+        "DELETE FROM moz_hosts;",
+        "DELETE FROM moz_origins WHERE id NOT IN (SELECT origin_id FROM moz_places WHERE origin_id IS NOT NULL);",
     };
 
     private readonly RulePlanner _files;
@@ -106,7 +118,7 @@ public sealed class FirefoxCleaner
     public HistoryPlan Plan(FirefoxItems items, CookieWhitelist whitelist, UserFolders users, CancellationToken ct = default)
     {
         var plan = new HistoryPlan();
-        var vacuum = new List<string>();
+        var compact = new List<(string Db, string Exe)>();
         foreach (var (family, exe, crashBase, profiles) in Discover(users))
         {
             ct.ThrowIfCancellationRequested();
@@ -116,6 +128,8 @@ public sealed class FirefoxCleaner
                 plan.Notes.Add(new HistoryNote("firefox", "browser-running", $"{family}: {exe}"));
                 continue;
             }
+            int first = plan.Actions.Count;
+            var vacuum = new List<string>();
             foreach (var p in profiles)
             {
                 // profiles.ini can name any folder (an absolute Path=): only a folder that really is a profile is cleaned.
@@ -130,10 +144,13 @@ public sealed class FirefoxCleaner
             }
             if ((items & FirefoxItems.CrashReports) != 0)
                 _files.AddEmptyFolder(plan.Actions, "firefox.crash", Path.Combine(crashBase, "Crash Reports"), removeFolder: false, ct);
+            // The browser may be started between the analysis and the clean: the executor looks again before each of these.
+            foreach (var a in plan.Actions.Skip(first)) a.BlockedBy = exe;
+            compact.AddRange(vacuum.Select(db => (db, exe)));
         }
         if ((items & FirefoxItems.Compact) != 0)
-            foreach (var db in vacuum.Distinct(StringComparer.OrdinalIgnoreCase))
-                plan.Actions.Add(new VacuumAction { ItemKey = "firefox.compact", Target = db });
+            foreach (var (db, exe) in compact.DistinctBy(c => c.Db, StringComparer.OrdinalIgnoreCase))
+                plan.Actions.Add(new VacuumAction { ItemKey = "firefox.compact", Target = db, BlockedBy = exe });
         return plan;
     }
 
@@ -209,6 +226,7 @@ public sealed class FirefoxCleaner
                     Description = "history (bookmarks kept)",
                 });
             if (SqlDeleteKeysAction.Plan(k, P("favicons.sqlite"), "moz_icons", "icon_url", whitelist) is { } icons) plan.Actions.Add(icons);
+            if (SqlDeleteKeysAction.Plan(k, P("favicons.sqlite"), "moz_pages_w_icons", "page_url", whitelist) is { } pages) plan.Actions.Add(pages);
         }
         if ((items & FirefoxItems.Forms) != 0)
         {
@@ -222,6 +240,7 @@ public sealed class FirefoxCleaner
             File_("firefox.passwords", "signons.txt");
             File_("firefox.passwords", "signons.sqlite");
             File_("firefox.passwords", "logins.json");
+            File_("firefox.passwords", "logins-backup.json");    // Firefox's own copy, which it restores logins.json from
         }
         if ((items & FirefoxItems.Downloads) != 0)
         {
@@ -239,12 +258,25 @@ public sealed class FirefoxCleaner
         }
     }
 
-    private static bool PlacesHasHistory(string db)
+    /// <summary>Queries that find something when <see cref="PlacesStatements"/> still has history to remove.</summary>
+    private static readonly string[] HistoryProbes =
+    {
+        "SELECT 1 FROM moz_historyvisits LIMIT 1",
+        "SELECT 1 FROM moz_inputhistory LIMIT 1",
+        "SELECT 1 FROM moz_places_metadata LIMIT 1",
+        "SELECT 1 FROM moz_places_metadata_search_queries LIMIT 1",
+        "SELECT 1 FROM moz_places WHERE visit_count > 0 LIMIT 1",
+        "SELECT 1 FROM moz_places WHERE last_visit_date IS NOT NULL LIMIT 1",
+        "SELECT 1 FROM moz_hosts LIMIT 1",
+        "SELECT 1 FROM moz_origins WHERE id NOT IN (SELECT origin_id FROM moz_places WHERE origin_id IS NOT NULL) LIMIT 1",
+    };
+
+    internal static bool PlacesHasHistory(string db)
     {
         try
         {
             using var c = Sqlite.Open(db, readOnly: true);
-            return Sqlite.Count(c, "moz_historyvisits") > 0 || Sqlite.Count(c, "moz_inputhistory") > 0;
+            return HistoryProbes.Any(sql => Sqlite.Any(c, sql));
         }
         catch (Microsoft.Data.Sqlite.SqliteException) { return false; }
     }

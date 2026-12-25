@@ -84,13 +84,32 @@ public sealed class ProtectedPaths
         return null;
     }
 
+    /// <summary>
+    /// Where a new file <paramref name="path"/> would really be written: the real location of the nearest folder on the way that
+    /// exists (links, subst drives and short names followed), plus the rest of the path. Null when that folder cannot be resolved.
+    /// </summary>
+    public static string? RealDestination(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            for (var dir = Path.GetDirectoryName(full); dir != null; dir = Path.GetDirectoryName(dir))
+                if (Directory.Exists(dir))
+                    return FinalPath(dir, follow: true) is { } real ? Path.Combine(WithoutPrefix(real), Path.GetRelativePath(dir, full)) : null;
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+        return null;
+    }
+
     /// <summary>The final path of an existing file or folder (the item itself not followed), or null when it cannot be opened.</summary>
-    public static string? RealPath(string path)
+    public static string? RealPath(string path) => FinalPath(path, follow: false);
+
+    private static string? FinalPath(string path, bool follow)
     {
         try
         {
             using var h = CreateFileW(path, 0x80 /* FILE_READ_ATTRIBUTES */, 7 /* share all */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
-                0x02000000 | 0x00200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
+                0x02000000 /* BACKUP_SEMANTICS */ | (follow ? 0 : 0x00200000u /* OPEN_REPARSE_POINT */), IntPtr.Zero);
             if (h.IsInvalid) return null;
             var sb = new StringBuilder(1024);
             uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0 /* FILE_NAME_NORMALIZED | VOLUME_NAME_DOS */);
@@ -112,10 +131,9 @@ public sealed class ProtectedPaths
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path, uint length, uint flags);
 
     /// <summary>Full path without trailing separators and without the \\?\ / \\?\UNC\ long-path prefixes.</summary>
-    private static string Normalize(string path)
-    {
-        if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) path = @"\\" + path[8..];
-        else if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)) path = path[4..];
-        return Path.GetFullPath(path).TrimEnd('\\');
-    }
+    private static string Normalize(string path) => Path.GetFullPath(WithoutPrefix(path)).TrimEnd('\\');
+
+    private static string WithoutPrefix(string path) =>
+        path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + path[8..]
+        : path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal) ? path[4..] : path;
 }

@@ -183,11 +183,12 @@ public sealed class StartupManager
         {
             // Startup-folder files are moved to the backup folder, never deleted.
             if (!File.Exists(e.Command)) throw new InvalidOperationException("entry no longer exists");
-            var dest = Path.Combine(_backupFolder, "Startup " + BackupNames.Timestamp());
+            var dest = Path.Combine(_backupFolder, FolderBackup.StartupPrefix + BackupNames.Timestamp());
             Directory.CreateDirectory(dest);
-            var target = Path.Combine(dest, e.Name);
+            var target = FolderBackup.FreeName(dest, e.Name);
             File.Move(e.Command, target);
             journal.Record("move", e.Command, true, backupRef: target);
+            if (!FolderBackup.Remember(target, e.Command)) journal.Record("ledger", target, false, error: BackupLedger.NotRecorded);
         }
         if (loc.ApprovedKey != null && backup.ExportValue(root, loc.Hive, loc.ApprovedKey, e.Name))
         {

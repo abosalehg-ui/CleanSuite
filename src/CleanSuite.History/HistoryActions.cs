@@ -39,6 +39,12 @@ public abstract class HistoryAction
     /// <summary>Human-readable detail (SQL statement, INI section…), may be null.</summary>
     public virtual string? Detail => null;
 
+    /// <summary>
+    /// Program that must not be running while the action runs ("firefox.exe"), or null. The analysis already leaves out a running
+    /// browser; <see cref="HistoryExecutor"/> looks again right before the action.
+    /// </summary>
+    public string? BlockedBy { get; set; }
+
     public abstract ActionResult Execute(ExecutionContext ctx);
 }
 

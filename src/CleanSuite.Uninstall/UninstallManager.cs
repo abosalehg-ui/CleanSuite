@@ -196,7 +196,6 @@ public sealed class UninstallManager
         return u == 0 ? $"{bytes:0} bytes" : bytes.ToString(bytes >= 100 ? "0" : bytes >= 10 ? "0.0" : "0.00", CultureInfo.InvariantCulture) + " " + units[u];
     }
 
-    /// <summary>Program and arguments of a command line ("C:\a b\x.exe" /s → (C:\a b\x.exe, /s)); unquoted paths with spaces are found up to ".exe".</summary>
     /// <summary>
     /// The existing program a command line names, and its arguments; null when no candidate exists. A quoted path is taken
     /// as written. For an unquoted one every space is a possible end of the path, and the longest candidate that is an
