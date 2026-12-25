@@ -50,11 +50,32 @@ dotnet test CleanSuite.sln -s coverage.runsettings --collect:"XPlat Code Coverag
 ```
 
 The code style is in `.editorconfig` (CI checks it). `coverage.runsettings` measures every CleanSuite assembly, the desktop
-program included; CI requires 80 % line coverage of the engines (every assembly except `CleanSuite.App`).
+program included; CI requires 80 % line coverage of the engines together (every assembly except `CleanSuite.App`) and 65 % of
+each one.
 
 UI texts are in `src/CleanSuite.App/Localization/Strings.resx` (English, the neutral resources) and `Strings.ar.resx`
 (Arabic); every key must exist in both (a unit test checks it, and that the `{0}` placeholders match). Arabic counted nouns
 use the four-form token `{0:ملف|ملفان|ملفات|ملفًا}`. Engine reason texts are translated through `Strings.ReasonPrefixes`.
+
+The first letters of a key say where the text is used:
+
+| Prefix | Where |
+|---|---|
+| `Tab`, `Nav`, `Theme`, `Menu` | Page names, side bar, theme list, right-click menus |
+| `Hm`, `Em` | Home page; hints of the empty lists |
+| `Opt`, `Reason`, `Removal`, `How`, `Cat_` | Junk files: options, why a file is listed, how it is removed, file categories |
+| `Hs`, `Hi_`, `Hf_`, `Hfk_`, `Hk_` | Erase history: page, Windows items, Firefox items, their names in the list, kinds of action |
+| `Dp` | Duplicate files |
+| `Sc` | Invalid shortcuts |
+| `Rg`, `Rc_`, `Rr_` | Registry: page, categories, reasons |
+| `Rc` (no underscore) | Registry compactor |
+| `St` | Startup programs |
+| `Un` | Installed programs |
+| `Da` | Disk analysis |
+| `Rs`, `Restore` | Restore page; the window that lists a zip backup |
+| `Sd`, `Day_`, `Sr` | Scheduler page, week days, the window of a scheduled run |
+| `R_` | Engine reasons (`Strings.ReasonPrefixes`) |
+| `Scan`, `Clean`, `Col`, `Size`, `Err`, `About` | Shared: scanning, cleaning, column headers, sizes, errors, About window |
 
 ## Installer
 
