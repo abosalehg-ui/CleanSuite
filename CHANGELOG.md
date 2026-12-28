@@ -4,7 +4,7 @@ All notable changes to CleanSuite. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-25
+## [1.2.0] - 2026-12-28
 
 ### Privacy
 
