@@ -2,7 +2,7 @@
 
   <ItemGroup>
     <!-- CRC-32 to read zip backups back before the originals are deleted. -->
-    <PackageReference Include="System.IO.Hashing" Version="10.0.13" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>
