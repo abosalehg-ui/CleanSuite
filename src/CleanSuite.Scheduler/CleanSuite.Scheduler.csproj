@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <ProjectReference Include="..\CleanSuite.Safety\CleanSuite.Safety.csproj" />
     <ProjectReference Include="..\CleanSuite.Compat\CleanSuite.Compat.csproj" />
     <ProjectReference Include="..\CleanSuite.Junk\CleanSuite.Junk.csproj" />

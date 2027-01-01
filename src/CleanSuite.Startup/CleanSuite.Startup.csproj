@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
     <ProjectReference Include="..\CleanSuite.Safety\CleanSuite.Safety.csproj" />
   </ItemGroup>
 
